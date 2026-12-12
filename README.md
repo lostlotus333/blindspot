@@ -4,8 +4,12 @@
 
 ## Screenshots
 
-| Counter | Library audit |
+![Interactive sky map with SARAMAGO (#100000) selected](docs/screenshots/sky-map.png)
+
+| Legacy view: what a TLE-only tool sees | First-visit intro |
 |---|---|
+| ![Legacy view: the six-digit satellites vanish](docs/screenshots/legacy-view.png) | ![Intro step 3: the sixth digit doesn't fit](docs/screenshots/intro.png) |
+| **Counter** | **Library audit** |
 | ![Blindspot Counter](docs/screenshots/counter.png) | ![Library audit version matrix](docs/screenshots/audit.png) |
 | **Scorecard** | **Pointing check** |
 | ![After the headlines scorecard](docs/screenshots/scorecard.png) | ![Pointing check for satellite 100000](docs/screenshots/pointing-check.png) |
@@ -16,6 +20,8 @@ Captured from live data on 12 Dec 2026. The dashboard also works on phones ([mob
 
 | Feature | What you get |
 |---|---|
+| **Guided intro** | A four-step, skippable explanation shown on the first visit (replay it with "What is this?"): what a catalog number is, the five-character TLE slot, the 99,999 → 100000 overflow and Alpha-5, and the share of satellites affected, using live numbers. |
+| **Interactive sky map** | Every active six-digit satellite plus a sample of 600 older ones, on their real orbits (from today's OMM data, animated with two-body physics). Drag, zoom, search, or click any dot to see its catalog number in five slots, its Alpha-5 form, live altitude and position, orbit facts, and how each audited library version reads it. **Legacy view** makes the six-digit satellites disappear, as they do in TLE-only tools. |
 | **1. Blindspot Counter** | How many objects in orbit have six-digit catalog numbers (invisible to TLE-only software), how many are active payloads, and how fast the number grows. Source: CelesTrak SATCAT + GP data. |
 | **2. Library audit** | The same real six-digit satellite fed to each library *version* as an Alpha-5 TLE and as OMM JSON, compared with a reference orbit. A five-digit control object validates the harness. Each version runs in its own isolated install. Hand-tested tools (e.g. Gpredict) can be recorded with evidence. |
 | **3. "After the headlines" scorecard** | For each library: ready before the headline, fixed after it, fix waiting, or not started. Combines audit results, PyPI/npm/GitHub release dates, related GitHub issues/PRs, and download counts. |
@@ -48,7 +54,7 @@ cp .env.example .env                 # optional; then edit and: set -a; source .
 ## Run
 
 ```bash
-python -m blindspot census           # downloads CelesTrak data (cached 2 h) and prints the counter
+python -m blindspot census           # downloads CelesTrak data (cached 2 h), prints the counter, builds the sky map
 python -m blindspot audit            # first run installs ~11 library versions in data/envs (a few minutes)
 python -m blindspot scorecard        # GitHub/PyPI/npm lookups (set GITHUB_TOKEN to avoid rate limits)
 python -m blindspot serve            # dashboard on http://127.0.0.1:8000
@@ -72,7 +78,7 @@ python -m blindspot record-manual --tool Gpredict --version 2.3 --alpha5 wrong_i
     --omm unsupported --stale-warning no --evidence https://link-to-your-screenshot
 
 ./demo.sh                            # scripted, offline demo (bash; on Windows use Git Bash or WSL)
-pytest                               # 51 tests
+pytest                               # 55 tests
 ```
 
 ### Environment variables (all optional)
@@ -91,6 +97,7 @@ pytest                               # 51 tests
 CelesTrak SATCAT + GP (OMM JSON) ──► data/raw (cached, polite)
             │
             ├─► census.py ───────────────► results/census.json (+ history)
+            ├─► sky.py ──────────────────► results/sky.json (orbital elements for the map)
             ├─► fixtures.py: real 6-digit object → Alpha-5 TLE + OMM + reference positions
             │        └─► audit/matrix.py ─► isolated install per version (pip --target / npm)
             │                 └─► probes/probe_python.py, probe_js.mjs (subprocess) ─► results/audit.json
@@ -100,6 +107,7 @@ server.py (FastAPI) ─► web/ (dashboard)      export.py ─► docs/index.htm
 ```
 
 - **Reference orbit:** built directly from OMM fields with `sgp4.omm`, so no TLE text is involved; the audit compares each library's result against it at epoch + 60 min (tolerance 5 km).
+- **Sky map:** positions are computed in the browser from each object's mean elements with Kepler's equation (no drag or J2), so they drift from SGP4 over days. It's for showing the gap, not for pointing; the pointing check uses Skyfield/SGP4.
 - **Classifications:** `pass`, `raw_id` (orbit fine, ID left as `A0000`), `wrong_id` (no error but wrong number: a silent failure), `bad_orbit`, `crash`, `unsupported`.
 - **Pointing error model:** ~1 km at epoch plus 1/2/3 km per day (low/nominal/high), the commonly cited SGP4/TLE accuracy for low Earth orbit. It's an estimate, not a measurement, and is invalid for manoeuvring satellites.
 
