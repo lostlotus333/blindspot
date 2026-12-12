@@ -1,0 +1,8 @@
+fastapi==0.168.0
+uvicorn==0.56.0
+httpx==0.29.0
+pydantic==2.14.4
+sgp4==2.27
+skyfield==1.55
+numpy==2.5.5
+pytest==9.2.0

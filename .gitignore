@@ -1,0 +1,14 @@
+# Large or re-downloadable data
+data/raw/
+data/envs/
+
+# Keep data/results/ and data/fixtures.json committed: they are your evidence.
+
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+.DS_Store

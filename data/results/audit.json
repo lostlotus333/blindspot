@@ -1,0 +1,533 @@
+{
+  "generated_at": "2026-12-12T19:28:52+00:00",
+  "target": {
+    "catalog_number": 100000,
+    "name": "SARAMAGO",
+    "epoch": "2026-12-11T18:44:58.486272"
+  },
+  "target_tle": [
+    "1 A0000U 26067CY  26345.78123248  .00008446  00000-0  36366-3 0  9995",
+    "2 A0000  97.4833 302.8659 0009548 101.0081 259.2230 15.22813090 38708"
+  ],
+  "control": {
+    "catalog_number": 25544,
+    "name": "ISS (ZARYA)"
+  },
+  "runs": [
+    {
+      "library": "sgp4",
+      "display_name": "python-sgp4",
+      "ecosystem": "pypi",
+      "version": "2.12",
+      "status": "ok",
+      "versions": {
+        "library": "2.12",
+        "sgp4": "2.12"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "wrong_id",
+        "omm": "unsupported",
+        "stale_warning": false,
+        "silent_failure": true,
+        "verdict": "blind",
+        "summary": "Fails silently: no error, but the catalog number or orbit is wrong",
+        "alpha5_satnum_seen": 0,
+        "alpha5_error_km": null
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": 0,
+          "error_code": 2,
+          "position_error_km": null,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "supported": false
+        }
+      }
+    },
+    {
+      "library": "sgp4",
+      "display_name": "python-sgp4",
+      "ecosystem": "pypi",
+      "version": "2.13",
+      "status": "ok",
+      "versions": {
+        "library": "2.13",
+        "sgp4": "2.13"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "wrong_id",
+        "omm": "pass",
+        "stale_warning": false,
+        "silent_failure": true,
+        "verdict": "sees",
+        "summary": "Loads six-digit objects via OMM only",
+        "alpha5_satnum_seen": 0,
+        "alpha5_error_km": null
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": 0,
+          "error_code": 2,
+          "position_error_km": null,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 1.6803905461503496e-07,
+          "stale_warned": false,
+          "stale_messages": [],
+          "supported": true
+        }
+      }
+    },
+    {
+      "library": "sgp4",
+      "display_name": "python-sgp4",
+      "ecosystem": "pypi",
+      "version": "2.14",
+      "status": "ok",
+      "versions": {
+        "library": "2.14",
+        "sgp4": "2.14"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "pass",
+        "omm": "pass",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "sees",
+        "summary": "Loads six-digit objects from Alpha-5 TLEs with the correct catalog number",
+        "alpha5_satnum_seen": 100000,
+        "alpha5_error_km": 0.00046621208201849646
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.00046621208201849646,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 1.6803905461503496e-07,
+          "stale_warned": false,
+          "stale_messages": [],
+          "supported": true
+        }
+      }
+    },
+    {
+      "library": "sgp4",
+      "display_name": "python-sgp4",
+      "ecosystem": "pypi",
+      "version": "2.20",
+      "status": "ok",
+      "versions": {
+        "library": "2.20",
+        "sgp4": "2.20"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "pass",
+        "omm": "pass",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "sees",
+        "summary": "Loads six-digit objects from Alpha-5 TLEs with the correct catalog number",
+        "alpha5_satnum_seen": 100000,
+        "alpha5_error_km": 0.00046621208201849646
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.00046621208201849646,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": [],
+          "supported": true
+        }
+      }
+    },
+    {
+      "library": "sgp4",
+      "display_name": "python-sgp4",
+      "ecosystem": "pypi",
+      "version": "2.27",
+      "status": "ok",
+      "versions": {
+        "library": "2.27",
+        "sgp4": "2.27"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "pass",
+        "omm": "pass",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "sees",
+        "summary": "Loads six-digit objects from Alpha-5 TLEs with the correct catalog number",
+        "alpha5_satnum_seen": 100000,
+        "alpha5_error_km": 0.00046621208201849646
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.00046621208201849646,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": [],
+          "supported": true
+        }
+      }
+    },
+    {
+      "library": "skyfield",
+      "display_name": "Skyfield",
+      "ecosystem": "pypi",
+      "version": "1.48",
+      "status": "ok",
+      "versions": {
+        "library": "1.48",
+        "sgp4": "2.27"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "pass",
+        "omm": "unsupported",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "sees",
+        "summary": "Loads six-digit objects from Alpha-5 TLEs with the correct catalog number",
+        "alpha5_satnum_seen": 100000,
+        "alpha5_error_km": 0.00046621208201849646
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.00046621208201849646,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "supported": false
+        }
+      }
+    },
+    {
+      "library": "skyfield",
+      "display_name": "Skyfield",
+      "ecosystem": "pypi",
+      "version": "1.55",
+      "status": "ok",
+      "versions": {
+        "library": "1.55",
+        "sgp4": "2.27"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "pass",
+        "omm": "pass",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "sees",
+        "summary": "Loads six-digit objects from Alpha-5 TLEs with the correct catalog number",
+        "alpha5_satnum_seen": 100000,
+        "alpha5_error_km": 0.00046621208201849646
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.00046621208201849646,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.0,
+          "stale_warned": false,
+          "stale_messages": [],
+          "supported": true
+        }
+      }
+    },
+    {
+      "library": "satellite.js",
+      "display_name": "satellite.js",
+      "ecosystem": "npm",
+      "version": "4.1.4",
+      "status": "ok",
+      "versions": {
+        "library": "4.1.4"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "raw_id",
+        "omm": "unsupported",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "partial",
+        "summary": "Orbit is correct, but the catalog number stays as 'A0000'. Lookups by number break, and there is no OMM support",
+        "alpha5_satnum_seen": "A0000",
+        "alpha5_error_km": 0.03384323887028969
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.026690931365807018,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": "A0000",
+          "error_code": 0,
+          "position_error_km": 0.03384323887028969,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "supported": false
+        }
+      }
+    },
+    {
+      "library": "satellite.js",
+      "display_name": "satellite.js",
+      "ecosystem": "npm",
+      "version": "5.0.0",
+      "status": "ok",
+      "versions": {
+        "library": "5.0.0"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "raw_id",
+        "omm": "unsupported",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "partial",
+        "summary": "Orbit is correct, but the catalog number stays as 'A0000'. Lookups by number break, and there is no OMM support",
+        "alpha5_satnum_seen": "A0000",
+        "alpha5_error_km": 0.0023772917032766536
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.005643850816429988,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": "A0000",
+          "error_code": 0,
+          "position_error_km": 0.0023772917032766536,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "supported": false
+        }
+      }
+    },
+    {
+      "library": "satellite.js",
+      "display_name": "satellite.js",
+      "ecosystem": "npm",
+      "version": "6.0.0",
+      "status": "ok",
+      "versions": {
+        "library": "6.0.0"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "raw_id",
+        "omm": "pass",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "sees",
+        "summary": "Loads six-digit objects via OMM; Alpha-5 TLEs keep the raw ID 'A0000', so apps must decode it",
+        "alpha5_satnum_seen": "A0000",
+        "alpha5_error_km": 0.0023772917032766536
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.005643850816429988,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": "A0000",
+          "error_code": 0,
+          "position_error_km": 0.0023772917032766536,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.0002038387412062866,
+          "stale_warned": false,
+          "stale_messages": [],
+          "supported": true
+        }
+      }
+    },
+    {
+      "library": "satellite.js",
+      "display_name": "satellite.js",
+      "ecosystem": "npm",
+      "version": "7.2.0",
+      "status": "ok",
+      "versions": {
+        "library": "7.2.0"
+      },
+      "result": {
+        "control": "pass",
+        "alpha5": "raw_id",
+        "omm": "pass",
+        "stale_warning": false,
+        "silent_failure": false,
+        "verdict": "sees",
+        "summary": "Loads six-digit objects via OMM; Alpha-5 TLEs keep the raw ID 'A0000', so apps must decode it",
+        "alpha5_satnum_seen": "A0000",
+        "alpha5_error_km": 0.0023772917032766536
+      },
+      "raw": {
+        "control": {
+          "exception": null,
+          "satnum": 25544,
+          "error_code": 0,
+          "position_error_km": 0.005643850816429988,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "alpha5": {
+          "exception": null,
+          "satnum": "A0000",
+          "error_code": 0,
+          "position_error_km": 0.0023772917032766536,
+          "stale_warned": false,
+          "stale_messages": []
+        },
+        "omm": {
+          "exception": null,
+          "satnum": 100000,
+          "error_code": 0,
+          "position_error_km": 0.0019364675903420754,
+          "stale_warned": false,
+          "stale_messages": [],
+          "supported": true
+        }
+      }
+    }
+  ],
+  "environment": {
+    "python": "3.13.3",
+    "node": "v22.23.5"
+  }
+}

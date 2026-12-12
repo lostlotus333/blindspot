@@ -1,0 +1,455 @@
+{
+  "generated_at": "2026-12-12T19:38:10+00:00",
+  "headline_date": "2026-07-11",
+  "days_since_headline": 154,
+  "counts": {
+    "fixed_before_headline": 3,
+    "fix_merged": 1
+  },
+  "libraries": [
+    {
+      "library": "sgp4",
+      "display_name": "python-sgp4",
+      "ecosystem": "pypi",
+      "repo": "brandon-rhodes/python-sgp4",
+      "notes": "Reference SGP4 implementation for Python; Skyfield and many tools build on it.",
+      "status": "fixed_before_headline",
+      "first_passing_tested_version": "2.13",
+      "first_passing_release_date": "2020-10-14",
+      "first_alpha5_tested_version": "2.14",
+      "first_alpha5_release_date": "2020-12-16",
+      "blind_tested_versions": [
+        "2.12"
+      ],
+      "silent_failure_versions": [
+        "2.12",
+        "2.13"
+      ],
+      "tested_versions": [
+        "2.12",
+        "2.13",
+        "2.14",
+        "2.20",
+        "2.27"
+      ],
+      "latest_release": "2.27",
+      "latest_release_date": "2026-07-03",
+      "related_work": [
+        {
+          "kind": "pr",
+          "number": 170,
+          "title": "Support OMM NORAD catalog numbers beyond Alpha-5 range (closes #169)",
+          "state": "open",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/pull/170",
+          "created_at": "2026-09-01T18:31:09Z",
+          "closed_at": null,
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 169,
+          "title": "Support OMM NORAD catalog numbers beyond the Alpha-5 range",
+          "state": "open",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/issues/169",
+          "created_at": "2026-08-20T15:32:00Z",
+          "closed_at": null,
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 181,
+          "title": "OMM: allow export_omm() with empty or malformed intldesg (#168)",
+          "state": "open",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/pull/181",
+          "created_at": "2026-11-23T03:08:30Z",
+          "closed_at": null,
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 180,
+          "title": "Skip I and O when encoding Alpha-5 satellite numbers",
+          "state": "open",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/pull/180",
+          "created_at": "2026-11-20T17:02:23Z",
+          "closed_at": null,
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 179,
+          "title": "twoline2rv doesn't check that line 2's catalog number matches line 1's",
+          "state": "open",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/issues/179",
+          "created_at": "2026-11-08T15:10:52Z",
+          "closed_at": null,
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 174,
+          "title": "Preserve classification when importing OMM elements",
+          "state": "merged",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/pull/174",
+          "created_at": "2026-10-24T22:00:53Z",
+          "closed_at": "2026-11-09T15:06:57Z",
+          "merged_at": "2026-11-09T15:06:57Z"
+        },
+        {
+          "kind": "issue",
+          "number": 173,
+          "title": "Satrec.sgp4init writes I and O as Alpha-5 letters",
+          "state": "open",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/issues/173",
+          "created_at": "2026-10-10T13:46:08Z",
+          "closed_at": null,
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 172,
+          "title": "Accept an empty or `UNKNOWN` OBJECT_ID in `sgp4.omm`",
+          "state": "merged",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/pull/172",
+          "created_at": "2026-09-21T20:17:10Z",
+          "closed_at": "2026-09-24T12:58:27Z",
+          "merged_at": "2026-09-24T12:58:27Z"
+        },
+        {
+          "kind": "issue",
+          "number": 171,
+          "title": "`sgp4.omm.parse_xml` + `initialize` raise `TypeError` on an empty `<OBJECT_ID/>` (CelesTrak analyst objects)",
+          "state": "closed",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/issues/171",
+          "created_at": "2026-09-21T04:51:27Z",
+          "closed_at": "2026-09-24T12:58:28Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 143,
+          "title": "Specify WGS model in omm.initialize()?",
+          "state": "closed",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/issues/143",
+          "created_at": "2025-06-25T19:58:58Z",
+          "closed_at": "2025-07-29T14:06:20Z",
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 129,
+          "title": "Add parse_json() function to omm",
+          "state": "closed",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/pull/129",
+          "created_at": "2024-03-11T22:14:51Z",
+          "closed_at": "2025-02-15T13:13:58Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 128,
+          "title": "Deprecation warning about \"pyproject.toml\" when installing sgp4",
+          "state": "closed",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/issues/128",
+          "created_at": "2023-12-14T10:19:31Z",
+          "closed_at": "2025-02-15T13:39:38Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 65,
+          "title": "Support OMM file format",
+          "state": "closed",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/issues/65",
+          "created_at": "2020-06-25T20:33:34Z",
+          "closed_at": "2021-01-08T13:45:58Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 97,
+          "title": "Alpha-5 format export not behaving as I would naively expect ;)",
+          "state": "closed",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/issues/97",
+          "created_at": "2021-09-03T06:46:32Z",
+          "closed_at": "2023-04-27T10:53:47Z",
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 98,
+          "title": "Add satnum setter",
+          "state": "closed",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/pull/98",
+          "created_at": "2021-09-18T05:03:08Z",
+          "closed_at": "2023-04-27T11:03:11Z",
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 104,
+          "title": "Convert MEAN_MOTION_DDOT to the correct unit when importing from OMM",
+          "state": "merged",
+          "url": "https://github.com/brandon-rhodes/python-sgp4/pull/104",
+          "created_at": "2022-05-24T10:17:49Z",
+          "closed_at": "2023-04-26T14:38:34Z",
+          "merged_at": "2023-04-26T14:38:34Z"
+        }
+      ],
+      "reach": {
+        "stars": 485,
+        "forks": 103,
+        "last_push": "2026-11-09T15:42:35Z",
+        "repo_url": "https://github.com/brandon-rhodes/python-sgp4",
+        "downloads_last_week": 361928,
+        "downloads_source": "pypistats.org"
+      },
+      "errors": []
+    },
+    {
+      "library": "skyfield",
+      "display_name": "Skyfield",
+      "ecosystem": "pypi",
+      "repo": "skyfielders/python-skyfield",
+      "notes": "Parses TLEs through python-sgp4, so its result also depends on the installed sgp4.",
+      "status": "fixed_before_headline",
+      "first_passing_tested_version": "1.48",
+      "first_passing_release_date": "2024-02-07",
+      "first_alpha5_tested_version": "1.48",
+      "first_alpha5_release_date": "2024-02-07",
+      "blind_tested_versions": [],
+      "silent_failure_versions": [],
+      "tested_versions": [
+        "1.48",
+        "1.55"
+      ],
+      "latest_release": "1.55",
+      "latest_release_date": "2026-08-07",
+      "related_work": [
+        {
+          "kind": "issue",
+          "number": 1102,
+          "title": "populating satrecs from OMM does not populate the name (workaround shown)",
+          "state": "closed",
+          "url": "https://github.com/skyfielders/python-skyfield/issues/1102",
+          "created_at": "2025-11-05T02:59:19Z",
+          "closed_at": "2025-11-17T11:20:09Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 1037,
+          "title": "Osculating elements in OMM seem to change when creating an EarthSatellite object",
+          "state": "open",
+          "url": "https://github.com/skyfielders/python-skyfield/issues/1037",
+          "created_at": "2025-02-11T04:47:22Z",
+          "closed_at": null,
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 995,
+          "title": "sgp4init() satellite number limitation exceeded",
+          "state": "closed",
+          "url": "https://github.com/skyfielders/python-skyfield/issues/995",
+          "created_at": "2024-08-15T07:06:11Z",
+          "closed_at": "2025-01-05T14:55:34Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 961,
+          "title": "Elevation, Azimuth coherence",
+          "state": "closed",
+          "url": "https://github.com/skyfielders/python-skyfield/issues/961",
+          "created_at": "2024-04-30T19:37:52Z",
+          "closed_at": "2024-08-27T12:26:13Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 763,
+          "title": "Document new JSON and CSV formats for satellite data",
+          "state": "closed",
+          "url": "https://github.com/skyfielders/python-skyfield/issues/763",
+          "created_at": "2022-07-19T21:23:54Z",
+          "closed_at": "2024-06-13T10:27:26Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 394,
+          "title": "general perturbations (GP) class to replace TLE format",
+          "state": "closed",
+          "url": "https://github.com/skyfielders/python-skyfield/issues/394",
+          "created_at": "2020-06-22T20:39:11Z",
+          "closed_at": "2021-07-09T00:51:25Z",
+          "merged_at": null
+        },
+        {
+          "kind": "issue",
+          "number": 39,
+          "title": "Names and New Cross Index",
+          "state": "closed",
+          "url": "https://github.com/skyfielders/python-skyfield/issues/39",
+          "created_at": "2014-12-30T09:59:28Z",
+          "closed_at": "2018-09-04T03:46:37Z",
+          "merged_at": null
+        }
+      ],
+      "reach": {
+        "stars": 1823,
+        "forks": 276,
+        "last_push": "2026-09-29T01:14:06Z",
+        "repo_url": "https://github.com/skyfielders/python-skyfield",
+        "downloads_last_week": 182638,
+        "downloads_source": "pypistats.org"
+      },
+      "errors": []
+    },
+    {
+      "library": "satellite.js",
+      "display_name": "satellite.js",
+      "ecosystem": "npm",
+      "repo": "shashwatak/satellite-js",
+      "notes": "Most-used SGP4 library in JavaScript; propagates Alpha-5 TLEs but leaves the catalog number as the raw string (decode it with alpha5ToNumber in 7.x).",
+      "status": "fixed_before_headline",
+      "first_passing_tested_version": "6.0.0",
+      "first_passing_release_date": "2025-04-06",
+      "first_alpha5_tested_version": null,
+      "first_alpha5_release_date": null,
+      "blind_tested_versions": [
+        "4.1.4",
+        "5.0.0"
+      ],
+      "silent_failure_versions": [],
+      "tested_versions": [
+        "4.1.4",
+        "5.0.0",
+        "6.0.0",
+        "7.2.0"
+      ],
+      "latest_release": "7.2.0",
+      "latest_release_date": "2026-11-11",
+      "related_work": [
+        {
+          "kind": "issue",
+          "number": 185,
+          "title": "`json2satrec` drops the OMM epoch's digits beyond the millisecond; and a question on Alpha-5 catalog numbers",
+          "state": "closed",
+          "url": "https://github.com/shashwatak/satellite-js/issues/185",
+          "created_at": "2026-09-24T21:40:16Z",
+          "closed_at": "2026-10-13T06:58:52Z",
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 187,
+          "title": "feat(io): add alpha5ToNumber to decode Alpha-5 catalog number fields",
+          "state": "merged",
+          "url": "https://github.com/shashwatak/satellite-js/pull/187",
+          "created_at": "2026-09-25T22:34:52Z",
+          "closed_at": "2026-09-28T08:44:25Z",
+          "merged_at": "2026-09-28T08:44:25Z"
+        },
+        {
+          "kind": "pr",
+          "number": 186,
+          "title": "fix(io): keep the microseconds of the OMM epoch in json2satrec",
+          "state": "merged",
+          "url": "https://github.com/shashwatak/satellite-js/pull/186",
+          "created_at": "2026-09-25T22:17:34Z",
+          "closed_at": "2026-09-26T10:14:13Z",
+          "merged_at": "2026-09-26T10:14:13Z"
+        },
+        {
+          "kind": "issue",
+          "number": 135,
+          "title": "support OMM object format",
+          "state": "closed",
+          "url": "https://github.com/shashwatak/satellite-js/issues/135",
+          "created_at": "2024-11-19T20:03:05Z",
+          "closed_at": "2025-04-03T11:10:55Z",
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 85,
+          "title": "Aligned to Revisiting Spacetrack Report #3",
+          "state": "closed",
+          "url": "https://github.com/shashwatak/satellite-js/pull/85",
+          "created_at": "2021-01-08T04:33:43Z",
+          "closed_at": "2021-01-10T06:50:15Z",
+          "merged_at": null
+        }
+      ],
+      "reach": {
+        "stars": 1099,
+        "forks": 177,
+        "last_push": "2026-11-11T22:23:41Z",
+        "repo_url": "https://github.com/shashwatak/satellite-js",
+        "downloads_last_week": 400325,
+        "downloads_source": "npmjs.org"
+      },
+      "errors": []
+    },
+    {
+      "library": "gpredict",
+      "display_name": "Gpredict",
+      "ecosystem": "manual",
+      "repo": "csete/gpredict",
+      "notes": "Desktop tracker used by radio amateurs; audited by hand (record with `record-manual`).",
+      "status": "fix_merged",
+      "fix_pr": {
+        "number": 446,
+        "title": "Parse Alpha-5 NORAD catalog numbers in TLE data",
+        "url": "https://github.com/csete/gpredict/pull/446",
+        "merged_at": "2026-11-14T23:22:50Z"
+      },
+      "fix_released_in": null,
+      "fix_release_date": null,
+      "tested_versions": [],
+      "latest_release": "2.7",
+      "latest_release_date": "2026-11-01",
+      "related_work": [
+        {
+          "kind": "issue",
+          "number": 444,
+          "title": "Feature request: support TLE with hex in NORAD ID",
+          "state": "closed",
+          "url": "https://github.com/csete/gpredict/issues/444",
+          "created_at": "2026-11-07T11:35:58Z",
+          "closed_at": "2026-11-14T23:22:51Z",
+          "merged_at": null
+        },
+        {
+          "kind": "pr",
+          "number": 446,
+          "title": "Parse Alpha-5 NORAD catalog numbers in TLE data",
+          "state": "merged",
+          "url": "https://github.com/csete/gpredict/pull/446",
+          "created_at": "2026-11-09T10:16:03Z",
+          "closed_at": "2026-11-14T23:22:50Z",
+          "merged_at": "2026-11-14T23:22:50Z"
+        },
+        {
+          "kind": "pr",
+          "number": 412,
+          "title": "Add Alpha-5 catalog number support",
+          "state": "closed",
+          "url": "https://github.com/csete/gpredict/pull/412",
+          "created_at": "2026-07-18T23:54:33Z",
+          "closed_at": "2026-07-18T23:57:06Z",
+          "merged_at": null
+        }
+      ],
+      "reach": {
+        "stars": 1219,
+        "forks": 312,
+        "last_push": "2026-12-12T12:13:21Z",
+        "repo_url": "https://github.com/csete/gpredict"
+      },
+      "errors": []
+    }
+  ]
+}

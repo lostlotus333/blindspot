@@ -1,0 +1,120 @@
+{
+  "generated_at": "2026-12-12T19:38:03+00:00",
+  "as_of_date": "2026-12-12",
+  "headline_date": "2026-07-11",
+  "days_since_headline": 154,
+  "blind_in_orbit": 1357,
+  "blind_analyst_range": 0,
+  "tracked_in_orbit": 34426,
+  "blind_share_pct": 3.94,
+  "blind_by_type": {
+    "Payload": 1187,
+    "Debris": 121,
+    "Rocket body": 43,
+    "Unknown": 6
+  },
+  "active_payloads_blind": 1192,
+  "active_payloads_total": 16963,
+  "active_source": "CelesTrak GP 'active' group",
+  "highest_catalog_number": 101650,
+  "numbers_assigned_since_headline": 1651,
+  "assigned_per_week": 75.0,
+  "newest_blind_objects": [
+    {
+      "catalog_number": 101650,
+      "name": "OBJECT D",
+      "object_id": "2026-281D",
+      "type": "Payload",
+      "launch_date": "2026-12-11",
+      "owner": "CIS"
+    },
+    {
+      "catalog_number": 101649,
+      "name": "OBJECT C",
+      "object_id": "2026-281C",
+      "type": "Payload",
+      "launch_date": "2026-12-11",
+      "owner": "CIS"
+    },
+    {
+      "catalog_number": 101648,
+      "name": "OBJECT B",
+      "object_id": "2026-281B",
+      "type": "Payload",
+      "launch_date": "2026-12-11",
+      "owner": "CIS"
+    },
+    {
+      "catalog_number": 101646,
+      "name": "OBJECT A",
+      "object_id": "2026-281A",
+      "type": "Payload",
+      "launch_date": "2026-12-11",
+      "owner": "CIS"
+    },
+    {
+      "catalog_number": 101645,
+      "name": "CZ-4B R/B",
+      "object_id": "2026-280B",
+      "type": "Rocket body",
+      "launch_date": "2026-12-11",
+      "owner": "PRC"
+    },
+    {
+      "catalog_number": 101644,
+      "name": "GAOFEN-7 02",
+      "object_id": "2026-280A",
+      "type": "Payload",
+      "launch_date": "2026-12-11",
+      "owner": "PRC"
+    },
+    {
+      "catalog_number": 101643,
+      "name": "CZ-4B R/B",
+      "object_id": "2026-279G",
+      "type": "Rocket body",
+      "launch_date": "2026-12-09",
+      "owner": "PRC"
+    },
+    {
+      "catalog_number": 101642,
+      "name": "YAOGAN-56 27",
+      "object_id": "2026-279F",
+      "type": "Payload",
+      "launch_date": "2026-12-09",
+      "owner": "PRC"
+    },
+    {
+      "catalog_number": 101641,
+      "name": "YAOGAN-56 26",
+      "object_id": "2026-279E",
+      "type": "Payload",
+      "launch_date": "2026-12-09",
+      "owner": "PRC"
+    },
+    {
+      "catalog_number": 101640,
+      "name": "YAOGAN-56 25",
+      "object_id": "2026-279D",
+      "type": "Payload",
+      "launch_date": "2026-12-09",
+      "owner": "PRC"
+    },
+    {
+      "catalog_number": 101639,
+      "name": "YAOGAN-56 24",
+      "object_id": "2026-279C",
+      "type": "Payload",
+      "launch_date": "2026-12-09",
+      "owner": "PRC"
+    },
+    {
+      "catalog_number": 101638,
+      "name": "YAOGAN-56 23",
+      "object_id": "2026-279B",
+      "type": "Payload",
+      "launch_date": "2026-12-09",
+      "owner": "PRC"
+    }
+  ]
+}

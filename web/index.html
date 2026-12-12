@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blindspot: what orbit software can no longer see</title>
+  <meta name="description" content="Five months after satellite #100000 made headlines, Blindspot measures which satellites open-source orbit tools can no longer see and checks which libraries have fixed it.">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true"></span>
+        <div>
+          <h1 class="brand__name">Blindspot</h1>
+          <p class="brand__tag">What public orbit software can no longer see</p>
+        </div>
+      </div>
+      <div class="headline-strip" id="headline-strip" aria-live="polite">
+        <span class="headline-strip__label">After the headlines</span>
+        <span class="headline-strip__value" id="days-since">—</span>
+      </div>
+    </div>
+    <nav class="wrap tabs" role="tablist" aria-label="Sections">
+      <button class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-counter" id="tab-counter" data-tab="counter">Counter</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="panel-audit" id="tab-audit" data-tab="audit">Library audit</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="panel-scorecard" id="tab-scorecard" data-tab="scorecard">Scorecard</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="panel-pass" id="tab-pass" data-tab="pass">Pointing check</button>
+    </nav>
+  </header>
+
+  <div class="wrap" id="mode-banner" hidden></div>
+
+  <main id="main" class="wrap">
+    <section id="panel-counter" class="panel" role="tabpanel" aria-labelledby="tab-counter">
+      <div class="panel__head">
+        <div>
+          <h2>The Blindspot Counter</h2>
+          <p class="lede">On 11 July 2026 the US satellite catalog ran out of five-digit numbers. Every object catalogued since then has a six-digit number that the legacy TLE format cannot hold.</p>
+        </div>
+        <button class="btn live-only" id="refresh-census" type="button">Refresh data</button>
+      </div>
+      <div class="job" id="job-census" hidden></div>
+      <div id="census-body" aria-live="polite"></div>
+    </section>
+
+    <section id="panel-audit" class="panel" role="tabpanel" aria-labelledby="tab-audit" hidden>
+      <div class="panel__head">
+        <div>
+          <h2>Library audit</h2>
+          <p class="lede">The same real six-digit satellite, fed to each library version as an Alpha-5 TLE and as OMM JSON, then compared with a reference orbit. A five-digit control object checks that the test harness itself works.</p>
+        </div>
+        <button class="btn live-only" id="run-audit" type="button">Run audit</button>
+      </div>
+      <div class="job" id="job-audit" hidden></div>
+      <div id="audit-body" aria-live="polite"></div>
+      <div id="manual-body"></div>
+    </section>
+
+    <section id="panel-scorecard" class="panel" role="tabpanel" aria-labelledby="tab-scorecard" hidden>
+      <div class="panel__head">
+        <div>
+          <h2>After the headlines</h2>
+          <p class="lede">For each library: was it ready before the headline, fixed after it, still waiting on a fix, or never started? Based on audit results, release dates, related GitHub issues and PRs, and download counts.</p>
+        </div>
+        <button class="btn live-only" id="refresh-scorecard" type="button">Refresh scorecard</button>
+      </div>
+      <div class="job" id="job-scorecard" hidden></div>
+      <div id="scorecard-body" aria-live="polite"></div>
+    </section>
+
+    <section id="panel-pass" class="panel" role="tabpanel" aria-labelledby="tab-pass" hidden>
+      <div class="panel__head">
+        <div>
+          <h2>Honest pointing check</h2>
+          <p class="lede">Shows the next pass and how far your antenna could be mis-pointed because the orbit data has aged, compared with your antenna's beamwidth.</p>
+        </div>
+      </div>
+      <form id="pass-form" class="pass-form" novalidate>
+        <label>Catalog number<input name="catnr" type="number" min="1" step="1" value="100000" required></label>
+        <label>Latitude (°)<input name="lat" type="number" min="-90" max="90" step="any" value="51.4778" required></label>
+        <label>Longitude (°)<input name="lon" type="number" min="-180" max="180" step="any" value="-0.0015" required></label>
+        <label>Altitude (m)<input name="alt" type="number" min="-500" max="9000" step="any" value="45"></label>
+        <label>Antenna
+          <select name="beam">
+            <option value="30">Yagi (~30° beam)</option>
+            <option value="10">Small helix (~10° beam)</option>
+            <option value="3" selected>1.2 m dish, S-band (~3° beam)</option>
+            <option value="1">3 m dish, S-band (~1° beam)</option>
+          </select>
+        </label>
+        <label>Min elevation (°)<input name="min_el" type="number" min="0" max="89" step="any" value="10"></label>
+        <label>Search window (h)<input name="hours" type="number" min="1" max="240" step="1" value="24"></label>
+        <label>Start (UTC, optional)<input name="start" type="datetime-local" step="1"></label>
+        <div class="pass-form__actions">
+          <button class="btn btn--primary" type="submit">Check next pass</button>
+          <span class="form-error" id="pass-error" role="alert"></span>
+        </div>
+      </form>
+      <div id="pass-body" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <p>Data: CelesTrak SATCAT and GP (OMM) data, PyPI, npm and GitHub. Blindspot fixes a tracking-software failure. It is not a collision-avoidance tool.</p>
+  </footer>
+</body>
+</html>

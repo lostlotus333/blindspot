@@ -1,0 +1,91 @@
+{
+  "generated_at": "2026-12-12T19:28:51+00:00",
+  "stale_days": 30,
+  "position_tolerance_km": 5.0,
+  "target": {
+    "catalog_number": 100000,
+    "name": "SARAMAGO",
+    "epoch": "2026-12-11T18:44:58.486272",
+    "tle": [
+      "1 A0000U 26067CY  26345.78123248  .00008446  00000-0  36366-3 0  9995",
+      "2 A0000  97.4833 302.8659 0009548 101.0081 259.2230 15.22813090 38708"
+    ],
+    "omm": {
+      "OBJECT_NAME": "SARAMAGO",
+      "OBJECT_ID": "2026-067CY",
+      "EPOCH": "2026-12-11T18:44:58.486272",
+      "MEAN_MOTION": 15.2281309,
+      "ECCENTRICITY": 0.00095484,
+      "INCLINATION": 97.4833,
+      "RA_OF_ASC_NODE": 302.8659,
+      "ARG_OF_PERICENTER": 101.0081,
+      "MEAN_ANOMALY": 259.223,
+      "EPHEMERIS_TYPE": 0,
+      "CLASSIFICATION_TYPE": "U",
+      "NORAD_CAT_ID": 100000,
+      "ELEMENT_SET_NO": 999,
+      "REV_AT_EPOCH": 3870,
+      "BSTAR": 0.00036365674,
+      "MEAN_MOTION_DOT": 8.446e-05,
+      "MEAN_MOTION_DDOT": 0
+    },
+    "check_time": {
+      "iso": "2026-12-11T19:44:58.486272+00:00",
+      "jd": 2461385.5,
+      "fr": 0.8228991466666666
+    },
+    "reference_position_km": [
+      -1904.2264752440465,
+      4183.365291494611,
+      -5127.9526624136615
+    ],
+    "stale_time": {
+      "iso": "2027-01-10T18:44:58.486272+00:00",
+      "jd": 2461415.5,
+      "fr": 0.7812324799999999
+    }
+  },
+  "control": {
+    "catalog_number": 25544,
+    "name": "ISS (ZARYA)",
+    "epoch": "2026-12-12T10:05:20.064768",
+    "tle": [
+      "1 25544U 98067A   26346.42037112  .00006761  00000-0  12695-3 0  9997",
+      "2 25544  51.6310 137.9864 0007195 121.6960 238.4731 15.49849155599386"
+    ],
+    "omm": {
+      "OBJECT_NAME": "ISS (ZARYA)",
+      "OBJECT_ID": "1998-067A",
+      "EPOCH": "2026-12-12T10:05:20.064768",
+      "MEAN_MOTION": 15.49849155,
+      "ECCENTRICITY": 0.0007195,
+      "INCLINATION": 51.631,
+      "RA_OF_ASC_NODE": 137.9864,
+      "ARG_OF_PERICENTER": 121.696,
+      "MEAN_ANOMALY": 238.4731,
+      "EPHEMERIS_TYPE": 0,
+      "CLASSIFICATION_TYPE": "U",
+      "NORAD_CAT_ID": 25544,
+      "ELEMENT_SET_NO": 999,
+      "REV_AT_EPOCH": 59938,
+      "BSTAR": 0.00012695,
+      "MEAN_MOTION_DOT": 6.761e-05,
+      "MEAN_MOTION_DDOT": 0
+    },
+    "check_time": {
+      "iso": "2026-12-12T11:05:20.064768+00:00",
+      "jd": 2461386.5,
+      "fr": 0.4620377866666666
+    },
+    "reference_position_km": [
+      5300.21246082817,
+      -258.18760051184995,
+      -4254.1154777950605
+    ],
+    "stale_time": {
+      "iso": "2027-01-11T10:05:20.064768+00:00",
+      "jd": 2461416.5,
+      "fr": 0.42037112
+    }
+  }
+}
