@@ -37,7 +37,7 @@ The latest releases of the major libraries were mostly fixed *before* the headli
 Requirements: **Python 3.12+** (the pinned numpy 2.5 needs it). **Node.js 18+** and npm are needed only for the satellite.js audit.
 
 ```bash
-git clone https://github.com/<you>/blindspot.git
+git clone https://github.com/lostlotus333/blindspot.git
 cd blindspot
 python3 -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
