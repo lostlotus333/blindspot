@@ -24,6 +24,7 @@ from .jobs import JobManager
 from .passcheck import PassCheckError, Station, check_pass_for_catalog_number
 from .reference import PropagationError
 from .scorecard import load_scorecard, run_scorecard
+from .sky import load_sky, run_sky
 
 WEB_DIR = PROJECT_ROOT / "web"
 
@@ -60,7 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "gp_active": cache_info(settings.raw_dir / GP_ACTIVE_FILE),
             },
             "results": {name: (settings.results_dir / f"{name}.json").exists()
-                        for name in ("census", "audit", "scorecard")},
+                        for name in ("census", "audit", "scorecard", "sky")},
             "github_token": bool(settings.github_token),
         }
 
@@ -83,7 +84,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log(f"GP data {'from cache' if gp.from_cache else 'downloaded'}")
             result = run_census(settings)
             log(f"Census complete: {result['blind_in_orbit']} objects invisible to TLE-only software")
+            sky = run_sky(settings)
+            log(f"Sky map updated: {sky['counts']['six_digit_shown']} six-digit satellites")
         return jobs.start("census", task)
+
+    @app.get("/api/sky")
+    def get_sky() -> dict[str, Any]:
+        result = load_sky(settings, load_audit(settings))
+        if result is None:
+            raise HTTPException(404, "No sky map yet. Click 'Refresh data' or run `python -m blindspot census`.")
+        return result
 
     @app.get("/api/audit")
     def get_audit() -> dict[str, Any]:

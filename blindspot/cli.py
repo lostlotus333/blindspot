@@ -20,6 +20,7 @@ from .ingest import DataError, fetch_gp_active, fetch_satcat
 from .passcheck import PassCheckError, Station, check_pass_for_catalog_number
 from .reference import PropagationError
 from .scorecard import run_scorecard
+from .sky import run_sky
 
 VERDICT_MARK = {"sees": "SEES ", "partial": "PART ", "blind": "BLIND", "harness_error": "ERROR"}
 
@@ -40,6 +41,7 @@ def cmd_census(args, settings) -> int:
     if not args.no_fetch:
         cmd_fetch(argparse.Namespace(force=False), settings)
     r = run_census(settings)
+    sky = run_sky(settings)
     _print("")
     _print(f"  {r['days_since_headline']} days after the headline ({r['headline_date']})")
     _print(f"  {r['blind_in_orbit']:,} objects in orbit are invisible to TLE-only software "
@@ -48,6 +50,8 @@ def cmd_census(args, settings) -> int:
     _print(f"  ~{r['assigned_per_week']} new six-digit numbers assigned per week "
            f"(highest so far: {r['highest_catalog_number']})")
     _print(f"  By type: {', '.join(f'{k}: {v}' for k, v in r['blind_by_type'].items())}")
+    _print(f"  Sky map: {sky['counts']['six_digit_shown']:,} six-digit and "
+           f"{sky['counts']['five_digit_shown']:,} sample five-digit satellites")
     return 0
 
 

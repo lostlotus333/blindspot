@@ -15,6 +15,7 @@ from .audit.matrix import load_audit
 from .census import load_census
 from .config import HEADLINE_DATE, PROJECT_ROOT, Settings
 from .scorecard import load_scorecard
+from .sky import load_sky
 from .store import iso_now
 
 WEB_DIR = PROJECT_ROOT / "web"
@@ -27,13 +28,14 @@ class ExportError(RuntimeError):
 def build_snapshot(settings: Settings) -> dict:
     census = load_census(settings)
     audit = load_audit(settings)
+    sky = load_sky(settings, audit)
     if census is None and audit is None:
         raise ExportError("Nothing to export yet. Run `census` and/or `audit` first.")
     if audit is not None:
         audit["manual"] = load_manual(settings)
         audit["libraries"] = [lib.__dict__ for lib in LIBRARIES]
     return {"exported_at": iso_now(), "headline_date": HEADLINE_DATE.isoformat(),
-            "census": census, "audit": audit, "scorecard": load_scorecard(settings)}
+            "census": census, "audit": audit, "scorecard": load_scorecard(settings), "sky": sky}
 
 
 def export_static(settings: Settings, output: Path | None = None) -> Path:

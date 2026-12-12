@@ -18,7 +18,7 @@ def _wait(client, job):
 
 def test_empty_states_return_404(settings):
     client = TestClient(create_app(settings))
-    for path in ("/api/census", "/api/audit", "/api/scorecard"):
+    for path in ("/api/census", "/api/audit", "/api/scorecard", "/api/sky"):
         response = client.get(path)
         assert response.status_code == 404 and "run" in response.json()["detail"].lower()
 
@@ -29,6 +29,8 @@ def test_census_refresh_job_uses_cache(settings):
     assert job["state"] == "done", job
     body = client.get("/api/census").json()
     assert body["blind_in_orbit"] == 4 and len(body["history"]) == 1
+    sky = client.get("/api/sky").json()
+    assert sky["counts"]["six_digit_active"] >= 1 and "library_views" in sky
 
 
 def test_pass_endpoint_validation_and_result(settings):
@@ -60,3 +62,4 @@ def test_static_export_embeds_snapshot(settings, tmp_path):
     out = export_static(settings, tmp_path / "index.html")
     html = out.read_text()
     assert "window.BLINDSPOT_SNAPSHOT" in html and "/static/" not in html
+    assert '"sky": null' in html  # census alone does not build the sky map
