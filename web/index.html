@@ -7,6 +7,7 @@
   <meta name="description" content="Since July 2026 every new satellite has a six-digit catalog number. Blindspot measures which tracking software can't see them, which library versions get them silently wrong, and when stale data makes an antenna miss.">
   <meta name="theme-color" content="#07061a">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='6' fill='%23ff5fb8'/%3E%3Ccircle cx='20' cy='20' r='14' fill='none' stroke='%23f4f1ff' stroke-width='2.4' stroke-linecap='round' stroke-dasharray='68 20' transform='rotate(-38 20 20)'/%3E%3C/svg%3E">
+  <script>try{if(sessionStorage.getItem("blindspot-entered")||/[?&]skipintro\b/.test(location.search))document.documentElement.classList.add("entered")}catch(e){}</script>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
 </head>
@@ -25,6 +26,49 @@
     </defs>
   </svg>
 
+  <!-- Entry screen: a slowly turning galaxy and one button. Shown once per browser session. -->
+  <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+    <canvas class="gate__sky" id="gate-canvas" aria-hidden="true"></canvas>
+    <div class="gate__inner">
+      <p class="eyebrow">An audit of the satellite catalog's six-digit overflow</p>
+      <h1 class="gate__title" id="gate-title"><svg class="gate__mark" aria-hidden="true"><use href="#mark"/></svg>blindspot</h1>
+      <p class="gate__lede">What satellite tracking software stopped seeing when the catalog passed 99,999.</p>
+      <button class="gate__enter" id="gate-enter" type="button"><span>Enter</span></button>
+    </div>
+  </div>
+
+  <!-- Intro: what the problem is and what Blindspot does, in under a minute. -->
+  <dialog class="intro" id="intro" aria-labelledby="intro-title">
+    <form method="dialog" class="intro__close"><button class="icon-btn" value="close" aria-label="Close the introduction">×</button></form>
+    <p class="eyebrow">What is Blindspot?</p>
+    <h2 class="h2" id="intro-title">The satellite catalog outgrew its box.</h2>
+    <div class="intro__slots" aria-hidden="true">
+      <div><span class="slots"><span>2</span><span>5</span><span>5</span><span>4</span><span>4</span></span><span class="slots-label">fits</span></div>
+      <div><span class="slots"><span class="is-over">1</span></span><span class="slots-gap"></span><span class="slots"><span>0</span><span>0</span><span>0</span><span>0</span><span>0</span></span><span class="slots-label">one digit too many</span></div>
+      <div><span class="slots"><span class="is-letter">A</span><span>0</span><span>0</span><span>0</span><span>0</span></span><span class="slots-label">Alpha-5 squeeze</span></div>
+    </div>
+    <div class="intro__grid">
+      <section>
+        <h3 class="intro__h">The problem</h3>
+        <p>Every tracked object in orbit has a catalog number (its NORAD ID). The TLE format that most free tracking software reads has exactly five characters for it. On 11 July 2026 the catalog reached <b>100000</b>, a number with six digits.</p>
+      </section>
+      <section>
+        <h3 class="intro__h">The silent failure</h3>
+        <p>The workaround, Alpha-5, writes 100000 as <b class="mono">A0000</b>. Tools that don't know it drop the satellite or read the wrong number: python-sgp4 2.12 and 2.13 report every one of them as <b class="pink">#0</b>, with no error. CelesTrak doesn't publish six-digit objects as TLE at all.</p>
+      </section>
+      <section>
+        <h3 class="intro__h">What Blindspot does</h3>
+        <p>It measures the damage: counts the affected objects, tests 11 versions of three libraries against a real six-digit satellite, checks your dependency file, scans GitHub for projects pinned to broken versions, and shows when stale data makes an antenna miss.</p>
+      </section>
+    </div>
+    <p class="intro__numbers" id="intro-numbers" hidden></p>
+    <div class="intro__actions">
+      <button class="btn btn--light" type="button" id="intro-globe">Explore the globe</button>
+      <button class="btn" type="button" data-intro-go="how">How it works</button>
+      <button class="btn" type="button" data-intro-go="evidence">See the evidence →</button>
+    </div>
+  </dialog>
+
   <a class="skip-link" href="#main">Skip to content</a>
 
   <header class="nav" id="top-nav">
@@ -39,6 +83,7 @@
       <a href="#dish">Your dish</a>
       <a href="#limits">Limits</a>
       <a href="https://github.com/lostlotus333/blindspot" target="_blank" rel="noopener">GitHub</a>
+      <button class="nav__about" type="button" id="nav-about">About</button>
     </nav>
   </header>
 
@@ -47,7 +92,7 @@
   <main id="main" tabindex="-1">
 
     <!-- HERO: the globe ------------------------------------------------------------------ -->
-    <section class="hero" id="top" aria-labelledby="hero-title">
+    <section class="view hero" id="top" aria-labelledby="hero-title" data-title="What orbit software can no longer see">
       <div class="hero__stage" id="sky-stage">
         <canvas class="globe" id="sky-canvas" tabindex="0" aria-label="Globe of every active satellite. Pink dots have six-digit catalog numbers. Drag or use the arrow keys to turn the planet, click a dot for details, Escape to close."></canvas>
         <div class="globe__loading" id="sky-loading"><span class="spinner"></span>Loading 17,000 orbits…</div>
@@ -79,10 +124,18 @@
 
         <aside class="sat-panel" id="sky-panel" aria-live="polite" aria-label="Selected satellite" hidden></aside>
       </div>
+
+      <nav class="home-pages" aria-label="Pages">
+        <a class="home-card card" href="#how"><span class="beat__n">01</span><span class="home-card__title">How it works</span><span class="home-card__text">Why a sixth digit breaks a sixty-year-old format, and how each tool reads it.</span><span class="home-card__go">Open →</span></a>
+        <a class="home-card card" href="#evidence"><span class="beat__n">02</span><span class="home-card__title">The evidence</span><span class="home-card__text">Counts, library tests, fixes and incidents, five months on.</span><span class="home-card__go">Open →</span></a>
+        <a class="home-card card" href="#check"><span class="beat__n">03</span><span class="home-card__title">Your project</span><span class="home-card__text">Paste a dependency file and see whether it is blind.</span><span class="home-card__go">Open →</span></a>
+        <a class="home-card card" href="#dish"><span class="beat__n">04</span><span class="home-card__title">Your dish</span><span class="home-card__text">Will old orbit data make your ground-station antenna miss?</span><span class="home-card__go">Open →</span></a>
+        <a class="home-card card" href="#limits"><span class="beat__n">05</span><span class="home-card__title">Limits</span><span class="home-card__text">What this can't tell you, and where every number comes from.</span><span class="home-card__go">Open →</span></a>
+      </nav>
     </section>
 
     <!-- HOW IT WORKS --------------------------------------------------------------------- -->
-    <section class="section" id="how" aria-labelledby="how-title">
+    <section class="view section" id="how" data-title="How it works" hidden aria-labelledby="how-title">
       <p class="eyebrow">How it works</p>
       <h2 class="h2" id="how-title">A number that outgrew its box.</h2>
 
@@ -149,7 +202,7 @@
     </section>
 
     <!-- THE EVIDENCE --------------------------------------------------------------------- -->
-    <section class="section" id="evidence" aria-labelledby="evidence-title">
+    <section class="view section" id="evidence" data-title="The evidence" hidden aria-labelledby="evidence-title">
       <div class="section__head">
         <div>
           <p class="eyebrow">The evidence</p>
@@ -230,7 +283,7 @@
     </section>
 
     <!-- YOUR PROJECT ------------------------------------------------------------------- -->
-    <section class="section" id="check" aria-labelledby="checker-title">
+    <section class="view section" id="check" data-title="Your project" hidden aria-labelledby="checker-title">
       <p class="eyebrow">Your project</p>
       <h2 class="h2" id="checker-title">Is your project blind?</h2>
       <p class="section__lede">Paste a <code>requirements.txt</code>, <code>pyproject.toml</code> or <code>package.json</code>. It's checked in your browser against the audit results; nothing is uploaded.</p>
@@ -248,7 +301,7 @@
     </section>
 
     <!-- YOUR DISH ------------------------------------------------------------------------ -->
-    <section class="section" id="dish" aria-labelledby="dish-title">
+    <section class="view section" id="dish" data-title="Your dish" hidden aria-labelledby="dish-title">
       <div class="section__head">
         <div>
           <p class="eyebrow">Your dish</p>
@@ -282,7 +335,7 @@
     </section>
 
     <!-- LIMITS --------------------------------------------------------------------------- -->
-    <section class="section" id="limits" aria-labelledby="limits-title">
+    <section class="view section" id="limits" data-title="Limits" hidden aria-labelledby="limits-title">
       <p class="eyebrow">Limits</p>
       <h2 class="h2" id="limits-title">What this can't do.</h2>
       <div class="grid-2">

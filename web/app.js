@@ -722,20 +722,29 @@ function blindspotMain() {
       set("speed", `${num(s.speed, 2)} km/s`);
     }
 
-    // ---------- layout: a big planet rising from the bottom, or a smaller one beside the panel ----------
-    const isMobile = () => W < 680;
-    function layoutAt(t) {
-      let hR, hx, hy, eR, ex, ey;
-      const navH = isMobile() ? 96 : 60;
-      if (isMobile()) {
-        hR = W * 0.8; hx = W / 2; hy = H * 0.7 + hR;
-        const top = navH, bottom = H * 0.38;
-        eR = Math.min(W * 0.3, (bottom - top) * 0.42); ex = W / 2; ey = top + (bottom - top) / 2 + 6;
+    // ---------- layout: the whole planet beside the copy (desktop) or above it (narrow), or beside the panel ----------
+    // The copy's box is measured on resize, so the planet always fits in the space the text leaves free.
+    let heroBox = null;
+    const stacked = () => W < 900;
+    function measureHero() {
+      const navH = $("#top-nav").offsetHeight || 60;
+      if (stacked()) {
+        heroBox = { left: 0, top: navH + 12, width: W, height: Math.min(W * 0.92, 520) - 4 };
       } else {
-        hR = Math.min(W * 0.4, H * 0.95); hx = W / 2; hy = H * 0.66 + hR;
-        const panelW = Math.min(400, W * 0.36) + 32;
-        const avail = W - panelW;
-        eR = Math.min(H * 0.3, avail * 0.3); ex = avail / 2 + 8; ey = navH + (H - navH) * 0.5;
+        const copy = $("#hero-copy").getBoundingClientRect(), st = stage.getBoundingClientRect();
+        const left = Math.max(copy.right - st.left + 24, W * 0.4);
+        heroBox = { left, top: navH, width: Math.max(W - left - 24, 200), height: Math.max(H - navH - 72, 200) };
+      }
+    }
+    function layoutAt(t) {
+      if (!heroBox) measureHero();
+      // 1.16 × Earth's radius leaves room for the shell of low-orbit satellites around it.
+      const hR = Math.min(heroBox.width, heroBox.height) / 2 / 1.16;
+      const hx = heroBox.left + heroBox.width / 2, hy = heroBox.top + heroBox.height / 2;
+      let eR = hR, ex = hx, ey = hy;
+      if (!stacked()) {
+        const navH = heroBox.top, avail = W - (Math.min(400, W * 0.36) + 32);
+        eR = Math.min((H - navH) * 0.32, avail * 0.3); ex = avail / 2 + 8; ey = navH + (H - navH) * 0.5;
       }
       const k = REDUCED_MOTION ? Math.round(t) : t * t * (3 - 2 * t);
       return { R: lerp(hR, eR, k), cx: lerp(hx, ex, k), cy: lerp(hy, ey, k) };
@@ -767,6 +776,7 @@ function blindspotMain() {
       W = Math.max(rect.width, 1); H = Math.max(rect.height, 1);
       canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      measureHero();
       if (ready && !rafId) drawFrame(performance.now(), true);
     }
 
@@ -1039,7 +1049,9 @@ function blindspotMain() {
         redraw();
       });
       $("#sky-play").addEventListener("click", () => setPlaying(!playing));
-      new ResizeObserver(resize).observe(stage);
+      const ro = new ResizeObserver(() => { if (active) resize(); });
+      ro.observe(stage);
+      ro.observe($("#hero-copy"));
     }
 
     function setPlaying(value) {
@@ -1215,7 +1227,11 @@ function blindspotMain() {
         readyResolve(false);
       }
     }
-    function setActive(on) { active = on; if (on) { resize(); startLoop(); } }
+    function setActive(on) {
+      if (on === active) return;
+      active = on;
+      if (on) { resize(); startLoop(); } else { tooltip.hidden = true; }
+    }
     function selectByNumber(n) {
       const i = byNumber.get(Number(n));
       if (i === undefined) return false;
@@ -1260,7 +1276,7 @@ function blindspotMain() {
         timer = setInterval(() => Sky.fillLive(body, o, Date.now()), 1000);
         body.querySelector('[data-act="map"]').addEventListener("click", () => {
           close();
-          window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? "auto" : "smooth" });
+          Router.go("top");
           Sky.selectByNumber(catnr);
         });
         const pass = body.querySelector('[data-act="pass"]');
@@ -1428,17 +1444,26 @@ function blindspotMain() {
     }
   }
   // Show a fade and "swipe" hint only while a table is wider than its box.
+  // One shared listener updates every watched table; tables removed by a re-render drop out.
+  const scrollWraps = new Set();
+  function updateWrap(wrap) {
+    const wide = wrap.scrollWidth > wrap.clientWidth + 2;
+    wrap.classList.toggle("has-more", wide && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2);
+    const hint = wrap.previousElementSibling;
+    if (hint && hint.classList.contains("scroll-hint")) hint.style.visibility = wide ? "visible" : "hidden";
+  }
+  function updateAllWraps() {
+    scrollWraps.forEach((wrap) => { if (wrap.isConnected) updateWrap(wrap); else scrollWraps.delete(wrap); });
+  }
+  window.addEventListener("resize", updateAllWraps);
+  window.addEventListener("blindspot:view", updateAllWraps);
   function watchScroll(root) {
     $$(".table-wrap", root).forEach((wrap) => {
-      const hint = wrap.previousElementSibling && wrap.previousElementSibling.classList.contains("scroll-hint") ? wrap.previousElementSibling : null;
-      const update = () => {
-        const more = wrap.scrollWidth > wrap.clientWidth + 2 && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2;
-        wrap.classList.toggle("has-more", more);
-        if (hint) hint.style.visibility = wrap.scrollWidth > wrap.clientWidth + 2 ? "visible" : "hidden";
-      };
-      wrap.addEventListener("scroll", update, { passive: true });
-      window.addEventListener("resize", update);
-      update();
+      if (!scrollWraps.has(wrap)) {
+        scrollWraps.add(wrap);
+        wrap.addEventListener("scroll", () => updateWrap(wrap), { passive: true });
+      }
+      updateWrap(wrap);
     });
   }
 
@@ -2266,7 +2291,7 @@ function blindspotMain() {
     function openFor(catnr) {
       $("#pass-form").catnr.value = String(catnr);
       autoRan = true;
-      $("#dish").scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth" });
+      Router.go("dish");
       if (LIVE) submit();
     }
     return { init, openFor };
@@ -2292,26 +2317,219 @@ function blindspotMain() {
   // =====================================================================
   // Navigation and boot
   // =====================================================================
+  // =====================================================================
+  // Entry screen: a slowly turning spiral galaxy and an Enter button. Shown once per browser session.
+  // =====================================================================
+  const Gate = (() => {
+    const root = $("#gate");
+    const canvas = $("#gate-canvas");
+    const ctx = canvas.getContext("2d");
+    const KEY = "blindspot-entered";
+    let W = 0, H = 0, DPR = 1, R = 0, raf = 0, spin = 0, last = 0, field = [], onEnter = () => {};
+    let galaxy = null;   // pre-rendered face-on galaxy; each frame only rotates and tilts this image
+
+    // Two spiral arms with pink and lavender haze, a bright bulge and ~14,000 stars, drawn once.
+    function build() {
+      let seed = 3;
+      const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5;
+      R = Math.max(W, H) * 0.46;
+      const size = Math.min(Math.round(R * 2 * DPR), 2400);
+      const k = size / 2;   // galaxy radius in off-screen pixels
+      galaxy = document.createElement("canvas");
+      galaxy.width = galaxy.height = size;
+      const g = galaxy.getContext("2d");
+      g.translate(k, k);
+      const armPoint = (t, arm, spread) => {
+        const r = 0.06 + t * 0.94, th = arm * Math.PI + t * 4.4 + gauss() * spread;
+        return [Math.cos(th) * r * k, Math.sin(th) * r * k];
+      };
+      g.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 380; i += 1) {   // haze along the arms
+        const t = Math.pow(rand(), 0.9);
+        const [x, y] = armPoint(t, i % 2, 0.35 - 0.15 * t);
+        const rr = (0.05 + rand() * 0.09) * k * (1 - 0.4 * t);
+        const tint = rand() < 0.55 ? "236,110,196" : "150,120,255";
+        const grad = g.createRadialGradient(x, y, 0, x, y, rr);
+        grad.addColorStop(0, `rgba(${tint},0.10)`); grad.addColorStop(1, `rgba(${tint},0)`);
+        g.fillStyle = grad; g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill();
+      }
+      const core = g.createRadialGradient(0, 0, 0, 0, 0, k * 0.42);
+      core.addColorStop(0, "rgba(255,240,248,0.95)"); core.addColorStop(0.08, "rgba(255,190,230,0.6)");
+      core.addColorStop(0.3, "rgba(200,110,210,0.22)"); core.addColorStop(1, "rgba(90,60,180,0)");
+      g.fillStyle = core; g.beginPath(); g.arc(0, 0, k * 0.42, 0, Math.PI * 2); g.fill();
+      const colors = ["255,240,248", "255,160,215", "200,182,255", "160,196,255"];
+      const n = 14000;
+      for (let i = 0; i < n; i += 1) {
+        let x, y, c;
+        if (rand() < 0.25) {
+          const r = Math.pow(rand(), 2.4) * 0.24 * k, th = rand() * Math.PI * 2;
+          x = Math.cos(th) * r; y = Math.sin(th) * r; c = rand() < 0.7 ? 0 : 1;
+        } else {
+          const t = Math.pow(rand(), 0.75);
+          [x, y] = armPoint(t, i % 2, 0.5 - 0.28 * t);
+          c = rand() < 0.45 ? 2 : rand() < 0.5 ? 1 : 3;
+        }
+        const sz = (0.6 + Math.pow(rand(), 4) * 2.2) * DPR;
+        g.fillStyle = `rgba(${colors[c]},${0.25 + rand() * 0.7})`;
+        g.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+      }
+      field = Array.from({ length: 260 }, () => [rand() * W, rand() * H, rand() * 1.1 + 0.3, rand() * 0.5 + 0.15]);
+    }
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth; H = window.innerHeight;
+      canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+      build();
+      if (REDUCED_MOTION) draw(performance.now());
+    }
+    function draw(now) {
+      const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
+      last = now;
+      spin += dt * 0.03;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      ctx.fillStyle = "#04030f";
+      ctx.fillRect(0, 0, W, H);
+      field.forEach(([x, y, r, a], i) => {
+        ctx.fillStyle = `rgba(240,236,255,${REDUCED_MOTION ? a : a * (0.7 + 0.3 * Math.sin(now / 900 + i))})`;
+        ctx.fillRect(x, y, r, r);
+      });
+      ctx.save();
+      ctx.translate(W / 2, H / 2);
+      ctx.rotate(-0.38);
+      ctx.scale(1, 0.46);   // tilt the disc away from the viewer
+      ctx.rotate(spin);
+      ctx.drawImage(galaxy, -R, -R, R * 2, R * 2);
+      ctx.restore();
+      if (!REDUCED_MOTION) raf = requestAnimationFrame(draw);
+    }
+    function enter() {
+      try { sessionStorage.setItem(KEY, "1"); } catch (_) { /* private mode: show the gate again next time */ }
+      root.classList.add("is-leaving");
+      document.documentElement.classList.remove("gate-open");
+      setTimeout(() => {
+        cancelAnimationFrame(raf);
+        window.removeEventListener("resize", resize);
+        document.documentElement.classList.add("entered");
+        root.classList.remove("is-leaving");
+      }, REDUCED_MOTION ? 0 : 800);
+      onEnter();
+    }
+    const isOpen = () => document.documentElement.classList.contains("gate-open");
+    // Calls back with true after the visitor presses Enter, or with false at once if the gate was already passed.
+    function init(callback) {
+      if (document.documentElement.classList.contains("entered")) { callback(false); return; }
+      onEnter = () => callback(true);
+      document.documentElement.classList.add("gate-open");
+      $("#gate-enter").addEventListener("click", enter);
+      window.addEventListener("resize", resize);
+      resize();
+      if (!REDUCED_MOTION) raf = requestAnimationFrame(draw);
+      $("#gate-enter").focus({ preventScroll: true });
+    }
+    return { init, isOpen };
+  })();
+
+  // =====================================================================
+  // Intro popup: the problem and the solution, in under a minute
+  // =====================================================================
+  const Intro = (() => {
+    const dlg = $("#intro");
+    function open() {
+      if (dlg.open) return;
+      if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+      dlg.scrollTop = 0;
+      $("#intro-globe").focus({ preventScroll: true });
+    }
+    function close() {
+      if (!dlg.open) return;
+      if (typeof dlg.close === "function") dlg.close(); else dlg.removeAttribute("open");
+    }
+    function fill() {
+      const c = DATA.census, el = $("#intro-numbers");
+      if (!c) { el.hidden = true; return; }
+      const pct = c.active_payloads_total ? (c.active_payloads_blind / c.active_payloads_total) * 100 : 0;
+      el.innerHTML = `Right now <b class="pink">${num(c.active_payloads_blind)}</b> of the ${num(c.active_payloads_total)} active satellites (${num(pct, 1)}%) and ${num(c.blind_in_orbit)} objects in orbit have six-digit numbers, and about ${num(Math.round(c.assigned_per_week))} more are catalogued every week.`;
+      el.hidden = false;
+    }
+    function init() {
+      $("#intro-globe").addEventListener("click", () => { close(); Router.go("top"); });
+      $$("[data-intro-go]").forEach((b) => b.addEventListener("click", () => { close(); Router.go(b.dataset.introGo); }));
+      $("#nav-about").addEventListener("click", open);
+      // A click on the backdrop (outside the dialog's box) closes it.
+      dlg.addEventListener("click", (e) => {
+        if (e.target !== dlg) return;
+        const r = dlg.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+      });
+    }
+    return { init, open, fill };
+  })();
+
+  // =====================================================================
+  // Pages: each navbar item is its own view, chosen by the URL hash (#how, #evidence, …).
+  // A hash that names an element inside a view (#matrix, #pass-body) opens that view and scrolls to it.
+  // =====================================================================
+  const Router = (() => {
+    const views = $$(".view");
+    const HOME = "top";
+    let current = null, first = true;
+    function resolve(id) {
+      const el = id ? document.getElementById(id) : null;
+      const view = el ? el.closest(".view") : null;
+      if (!view) return { view: document.getElementById(HOME), el: null };
+      return { view, el: el === view ? null : el };
+    }
+    function show() {
+      const id = decodeURIComponent(location.hash.slice(1)).replace(/^\//, "");
+      if (id === "main") { $("#main").focus(); return; }
+      const { view, el } = resolve(id);
+      const changed = view !== current;
+      if (changed) {
+        views.forEach((v) => { v.hidden = v !== view; v.classList.remove("is-entering"); });
+        if (!REDUCED_MOTION && !first) { void view.offsetWidth; view.classList.add("is-entering"); }
+        current = view;
+        const navLinks = $("#nav-links");
+        $$("a[href^='#']", navLinks).forEach((a) => {
+          const on = a.getAttribute("href") === `#${view.id}`;
+          a.classList.toggle("is-current", on);
+          // On phones the navbar scrolls sideways: keep the current page's link in sight.
+          if (on && navLinks.scrollWidth > navLinks.clientWidth) navLinks.scrollTo({ left: Math.max(a.offsetLeft - 16, 0) });
+        });
+        document.title = view.id === HOME ? "Blindspot: what orbit software can no longer see" : `${view.dataset.title} · Blindspot`;
+        // Tables measured while hidden were 0 wide: let them re-measure now the view is visible.
+        window.dispatchEvent(new Event("blindspot:view"));
+      }
+      Sky.setActive(view.id === HOME && !Gate.isOpen());
+      if (el) {
+        if (el.tagName === "DETAILS") el.open = true;
+        el.scrollIntoView({ block: "start" });
+      } else if (changed) {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+        if (!first && view.id !== HOME) {
+          const heading = view.querySelector("h2");
+          if (heading) { heading.setAttribute("tabindex", "-1"); heading.focus({ preventScroll: true }); }
+        }
+      }
+      first = false;
+    }
+    function go(id) {
+      if (location.hash !== `#${id}`) history.pushState(null, "", `#${id}`);
+      show();
+    }
+    function init() {
+      window.addEventListener("hashchange", show);
+      window.addEventListener("popstate", show);
+      show();
+    }
+    return { init, show, go };
+  })();
+
   function bindNav() {
     const nav = $("#top-nav");
     const onScroll = () => nav.classList.toggle("is-scrolled", window.scrollY > 10);
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
-    if (!("IntersectionObserver" in window)) return;
-    const links = new Map($$("#nav-links a[href^='#']").map((a) => [a.getAttribute("href").slice(1), a]));
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((e) => {
-        const a = links.get(e.target.id);
-        if (a && e.isIntersecting) { links.forEach((l) => l.classList.remove("is-current")); a.classList.add("is-current"); }
-      });
-    }, { rootMargin: "-45% 0px -50% 0px" });
-    links.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
-    const heroIo = new IntersectionObserver((entries) => {
-      const visible = entries.some((e) => e.isIntersecting);
-      Sky.setActive(visible);
-      if (visible) links.forEach((l) => l.classList.remove("is-current"));
-    }, { threshold: 0.05 });
-    heroIo.observe($("#top"));
   }
 
   async function boot() {
@@ -2379,8 +2597,12 @@ function blindspotMain() {
     }
     Dish.init();
     bindNav();
+    Intro.init();
+    Router.init();
+    Gate.init((entered) => { if (entered) Intro.open(); Router.show(); });
     Sky.init();
     await loadEvidence();
+    Intro.fill();
   }
 
   boot();

@@ -6,6 +6,10 @@
 
 ## Screenshots
 
+| Entry screen | What is Blindspot? |
+|---|---|
+| ![Galaxy entry screen with the Enter button](docs/screenshots/gate.png) | ![Intro popup explaining the five-digit overflow](docs/screenshots/intro.png) |
+
 ![1,192 satellites can't be seen by older tracking software](docs/screenshots/hero.png)
 
 | A satellite selected | What older software sees |
@@ -15,6 +19,8 @@
 | ![The problem, in three beats](docs/screenshots/how-it-works.png) | ![Counts five months after the headline](docs/screenshots/evidence.png) |
 | **Which free tools can read it?** | **What's still unsolved** |
 | ![Tools table](docs/screenshots/tools.png) | ![Unsolved items](docs/screenshots/unsolved.png) |
+| **Is your project blind?** | |
+| ![Dependency checker results](docs/screenshots/checker.png) | |
 | **Will my dish miss?** (3° dish, 30-day-old data) | **Phone** |
 | ![Sky plot and close-up of a pass with stale data](docs/screenshots/pointing-check.png) | ![Mobile view](docs/screenshots/mobile.png) |
 
@@ -23,18 +29,20 @@ Captured from live data on 13 Dec 2026.
 
 ## What it does
 
-One scrolling page that tells the story in order:
+A galaxy entry screen with an **Enter** button opens a short popup explaining the problem (shown once per browser session; reopen it with **About**, skip both with `?skipintro`). Each navbar item then opens its own page, with its own link, so the browser's back and forward buttons work:
 
-| Section | What you get |
+| Page | What you get |
 |---|---|
-| **The globe** | Every satellite in CelesTrak's active list (16,963), drawn to scale on a turning planet. The 1,192 with six-digit numbers (7.0%) are pink. Search by number or name, or pick one at random, to open a panel with the satellite's number in the new format (OMM) and the old one (TLE, Alpha-5), its live position, orbit, TLE and OMM, and how each library version reads it. **"See the sky as older software does"** makes the pink dots vanish. |
+| **Home: the globe** | The whole Earth, beside the headline on desktop and above it on phones. Every satellite in CelesTrak's active list (16,963), drawn to scale on a turning planet. The 1,192 with six-digit numbers (7.0%) are pink. Search by number or name, or pick one at random, to open a panel with the satellite's number in the new format (OMM) and the old one (TLE, Alpha-5), its live position, orbit, TLE and OMM, and how each library version reads it. **"See the sky as older software does"** makes the pink dots vanish. Cards below link to every page. |
 | **How it works** | Three beats (catalog number → five slots → 100000 doesn't fit) with the overflow animation, plus a "type any catalog number" widget showing how each tool reads it. |
-| **The evidence** | Counts (1,357 six-digit objects in orbit, about 1 in 25; +75 a week; highest number), with a footnote reconciling the globe's 1,192 active satellites with the census's 1,187 payloads (5 docked to a station, 1 rocket body, 1 not in the active list). A tools table (can it read the number, does it use OMM, does it warn about old data, fixed yet), the "No error. Wrong satellite." callout, the full version matrix, verified incidents, what's still unsolved, why it matters, the optional GitHub **pin scan**, the per-library scorecard, a timeline, and who else is working on this (including how Blindspot differs from gpconf). |
-| **Your project** | **Is your project blind?** checks a pasted `requirements.txt`, `pyproject.toml` (PEP 621 and Poetry) or `package.json` in the browser, and records hand-tested tools with evidence. |
+| **The evidence** | Counts (1,357 six-digit objects in orbit, about 1 in 25; +75 a week; highest number), with a footnote reconciling the globe's 1,192 active satellites with the census's 1,187 payloads (5 docked to a station, 1 rocket body, 1 not in the active list). A tools table (can it read the number, does it use OMM, does it warn about old data, fixed yet), the "No error. Wrong satellite." callout, the full version matrix, hand-tested tools with screenshot evidence, verified incidents, what's still unsolved, why it matters, the optional GitHub **pin scan**, the per-library scorecard, a timeline, and who else is working on this (including how Blindspot differs from gpconf). |
+| **Your project** | **Is your project blind?** checks a pasted `requirements.txt`, `pyproject.toml` (PEP 621 and Poetry) or `package.json` in the browser. |
 | **Your dish** | Next pass over a real SatNOGS station on a polar sky plot, with antenna presets (default 3° dish). A **0–30 day data-age slider** (starting at 30 days) recomputes the verdict, and a close-up drawn to scale shows the beam, the error circle and where the satellite really is. |
 | **Limits** | Limits, next steps, how it was built, the age of every data source, and a glossary. |
 
 Every panel shows how old its data is (amber after 24 h, red when a download failed and an older copy is in use). `python -m blindspot export` writes a self-contained `docs/index.html` snapshot that works with no server or network, including a pre-computed pass.
+
+For a complete walkthrough of every part of the project and the manual steps before a presentation, see [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md).
 
 ## What the audit found during development (re-run to confirm on your machine)
 

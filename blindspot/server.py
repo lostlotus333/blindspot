@@ -211,8 +211,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except FetchError as exc:
             raise HTTPException(503, f"Couldn't reach CelesTrak to look up #{catnr}. "
                                      "Check the internet connection and try again.") from exc
-        except FetchError as exc:
-            raise HTTPException(502, str(exc)) from exc
         except PropagationError as exc:
             raise HTTPException(422, f"Orbit data could not be propagated: {exc}") from exc
 
