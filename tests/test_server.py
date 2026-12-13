@@ -63,3 +63,34 @@ def test_static_export_embeds_snapshot(settings, tmp_path):
     html = out.read_text()
     assert "window.BLINDSPOT_SNAPSHOT" in html and "/static/" not in html
     assert '"sky": null' in html  # census alone does not build the sky map
+
+
+def test_read_only_server_refuses_actions(settings):
+    from dataclasses import replace
+    client = TestClient(create_app(replace(settings, read_only=True)))
+    assert client.post("/api/census/refresh").status_code == 403
+    assert client.delete("/api/manual", params={"tool": "x", "version": "1"}).status_code == 403
+    assert client.get("/api/status").json()["read_only"] is True
+
+
+def test_pinscan_needs_a_token(settings):
+    client = TestClient(create_app(settings))
+    assert client.get("/api/pinscan").status_code == 404
+    assert client.post("/api/pinscan/run").status_code == 422
+
+
+def test_job_progress_and_pruning():
+    from blindspot.jobs import JobManager
+    manager = JobManager()
+    job = manager.start("demo", lambda log: (log("hello"), log.progress(3, 11, "sgp4 2.14")))
+    for _ in range(50):
+        if manager.get(job["id"])["state"] != "running":
+            break
+        time.sleep(0.02)
+    finished = manager.get(job["id"])
+    assert finished["progress"]["done"] == 3 and finished["log"] == ["hello"]
+    for i in range(30):
+        manager.start(f"k{i}", lambda log: None)
+    time.sleep(0.2)
+    manager.start("last", lambda log: None)
+    assert len(manager._jobs) <= 21

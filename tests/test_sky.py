@@ -1,5 +1,5 @@
 from blindspot.ingest import load_gp, load_satcat
-from blindspot.sky import SKY_FIELDS, build_sky, library_views, load_sky, run_sky
+from blindspot.sky import COMPACT_FIELDS, SKY_FIELDS, build_sky, library_views, load_sky, run_sky
 
 
 def _rows_by_number(sky):
@@ -7,10 +7,10 @@ def _rows_by_number(sky):
     return {row[index]: dict(zip(sky["fields"], row)) for row in sky["objects"]}
 
 
-def test_build_sky_includes_all_six_digit_and_samples_five_digit(settings):
+def test_build_sky_includes_every_active_object(settings):
     satcat = load_satcat(settings.raw_dir / "satcat.csv")
     gp = load_gp(settings.raw_dir / "gp_active.json")
-    sky = build_sky(satcat, gp, five_digit_sample=1)
+    sky = build_sky(satcat, gp)
     rows = _rows_by_number(sky)
     assert sky["fields"] == list(SKY_FIELDS)
     assert 100000 in rows and rows[100000]["alpha5"] == "A0000"
@@ -18,6 +18,10 @@ def test_build_sky_includes_all_six_digit_and_samples_five_digit(settings):
     assert sky["counts"]["six_digit_shown"] == sky["counts"]["six_digit_active"]
     assert rows[100000]["owner"] == "POR" and rows[100000]["type"] == "Payload"
     assert all(len(row) == len(SKY_FIELDS) for row in sky["objects"])
+    compact = sky["objects_compact"]
+    assert all(len(row) == len(COMPACT_FIELDS) for row in compact)
+    assert len(rows) + len(compact) == sky["counts"]["active_total"]  # nothing sampled away
+    assert all(row[0] < 100000 for row in compact)
 
 
 def test_malformed_records_are_skipped(settings):

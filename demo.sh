@@ -5,8 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 PY="${PYTHON:-python3}"
-LAT="${DEMO_LAT:-51.4778}"     # Greenwich; set DEMO_LAT/DEMO_LON to a real SatNOGS station
-LON="${DEMO_LON:--0.0015}"
+# Default: SatNOGS station 2550 (Utah State University), rounded to 0.1 degrees, as in the dashboard.
+LAT="${DEMO_LAT:-41.7}"
+LON="${DEMO_LON:--111.8}"
+ALT="${DEMO_ALT:-1382}"
 
 pause() { printf "\n\033[2m[press Enter]\033[0m"; read -r _; clear; }
 title() { printf "\n\033[1;33m== %s ==\033[0m\n\n" "$1"; }
@@ -24,8 +26,8 @@ title "3. Every library and version we tested"
 $PY -m blindspot audit --no-save
 pause
 
-title "4. Honest pointing check for satellite #100000 with a 3-degree dish"
-$PY -m blindspot pass --catnr 100000 --lat "$LAT" --lon "$LON" --beam 3
+title "4. Pointing check for satellite #100000 with a 3-degree dish"
+$PY -m blindspot pass --catnr 100000 --lat "$LAT" --lon "$LON" --alt "$ALT" --beam 3
 pause
 
 title "5. Offline report"

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T19:28:52+00:00",
+  "generated_at": "2026-12-13T06:36:31+00:00",
   "target": {
     "catalog_number": 100000,
     "name": "SARAMAGO",
@@ -13,6 +13,7 @@
     "catalog_number": 25544,
     "name": "ISS (ZARYA)"
   },
+  "position_tolerance_km": 5.0,
   "runs": [
     {
       "library": "sgp4",
@@ -258,10 +259,13 @@
       "display_name": "Skyfield",
       "ecosystem": "pypi",
       "version": "1.48",
+      "paired": {
+        "sgp4": "2.23"
+      },
       "status": "ok",
       "versions": {
         "library": "1.48",
-        "sgp4": "2.27"
+        "sgp4": "2.23"
       },
       "result": {
         "control": "pass",
@@ -301,6 +305,9 @@
       "display_name": "Skyfield",
       "ecosystem": "pypi",
       "version": "1.55",
+      "paired": {
+        "sgp4": "2.27"
+      },
       "status": "ok",
       "versions": {
         "library": "1.55",

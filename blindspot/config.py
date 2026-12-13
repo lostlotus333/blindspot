@@ -42,6 +42,7 @@ class Settings:
     github_token: str | None
     user_agent: str
     http_timeout_s: float
+    read_only: bool = False
 
     @property
     def raw_dir(self) -> Path:
@@ -74,4 +75,5 @@ def load_settings() -> Settings:
         github_token=token,
         user_agent=f"Blindspot/1.0 (orbit-tooling audit; {contact})",
         http_timeout_s=_env_float("BLINDSPOT_HTTP_TIMEOUT", 60.0),
+        read_only=os.environ.get("BLINDSPOT_READ_ONLY", "").strip().lower() in ("1", "true", "yes", "on"),
     )

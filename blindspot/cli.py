@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .audit.libraries import LIBRARIES
-from .audit.manual import OUTCOMES, ManualResultError, record_manual
+from .audit.manual import OUTCOMES, ManualResultError, record_manual, save_evidence
 from .audit.matrix import run_audit
 from .census import run_census
 from .config import load_settings
@@ -18,6 +18,7 @@ from .fixtures import DEFAULT_CONTROL, DEFAULT_TARGET, build_fixtures
 from .http import FetchError
 from .ingest import DataError, fetch_gp_active, fetch_satcat
 from .passcheck import PassCheckError, Station, check_pass_for_catalog_number
+from .pinscan import PinScanError, run_pinscan
 from .reference import PropagationError
 from .scorecard import run_scorecard
 from .sky import run_sky
@@ -44,14 +45,14 @@ def cmd_census(args, settings) -> int:
     sky = run_sky(settings)
     _print("")
     _print(f"  {r['days_since_headline']} days after the headline ({r['headline_date']})")
-    _print(f"  {r['blind_in_orbit']:,} objects in orbit are invisible to TLE-only software "
-           f"({r['blind_share_pct']}% of tracked objects)")
+    _print(f"  {r['blind_in_orbit']:,} objects in orbit have six-digit numbers: absent from CelesTrak's TLE feeds "
+           f"and misread by parsers without Alpha-5 support ({r['blind_share_pct']}% of tracked objects)")
     _print(f"  {r['active_payloads_blind']:,} of {r['active_payloads_total']:,} active payloads are six-digit")
     _print(f"  ~{r['assigned_per_week']} new six-digit numbers assigned per week "
            f"(highest so far: {r['highest_catalog_number']})")
     _print(f"  By type: {', '.join(f'{k}: {v}' for k, v in r['blind_by_type'].items())}")
     _print(f"  Sky map: {sky['counts']['six_digit_shown']:,} six-digit and "
-           f"{sky['counts']['five_digit_shown']:,} sample five-digit satellites")
+           f"{sky['counts']['five_digit_shown']:,} five-digit satellites (every active one)")
     return 0
 
 
@@ -102,7 +103,20 @@ def cmd_scorecard(args, settings) -> int:
             line += f" | silent failures: {', '.join(lib['silent_failure_versions'])}"
         _print(line)
         for err in lib["errors"]:
-            _print(f"      ! {err}")
+            _print(f"      ! {err['message'] if isinstance(err, dict) else err}")
+    return 0
+
+
+def cmd_pinscan(args, settings) -> int:
+    r = run_pinscan(settings, log=_print)
+    _print("")
+    for target in r["targets"]:
+        _print(f"  {target['display_name']}: {target['repositories_pinned_below']} public repositories pin a version "
+               f"before {target['first_good_version']} (scanned {target['files_scanned']} of "
+               f"~{target['files_reported_by_github']} matching files)")
+        for example in target["examples"][:5]:
+            _print(f"      {example['repo']}  {example['file']}  ({example['pinned']})")
+    _print(f"  Method: {r['method']}")
     return 0
 
 
@@ -124,6 +138,9 @@ def cmd_pass(args, settings) -> int:
     p = r["pass"]
     _print(f"Next pass: rise {p['rise']}, max {p['max_elevation_deg']}° at {p['culminate']}, set {p['set']}")
     _print(f"Data age at pass: {r['data_age_days']} days{'  (STALE)' if r['stale'] else ''}")
+    if not r["model_valid"]:
+        _print(r["model_message"])
+        return 0
     _print(f"Position error: ~{r['position_error_km']['nominal']} km "
            f"(range {r['position_error_km']['low']}-{r['position_error_km']['high']} km)")
     _print(f"Pointing error at max elevation: ~{r['pointing_error_deg']['nominal']}° "
@@ -134,9 +151,13 @@ def cmd_pass(args, settings) -> int:
 
 def cmd_record_manual(args, settings) -> int:
     stale = {"yes": True, "no": False, "unknown": None}[args.stale_warning]
+    evidence = args.evidence or ""
+    if args.evidence_file:
+        evidence = save_evidence(Path(args.evidence_file), args.tool, args.version)
+        _print(f"Saved screenshot to docs/{evidence}")
     entry = record_manual(settings, {"tool": args.tool, "version": args.version, "alpha5": args.alpha5,
                                      "omm": args.omm, "stale_warning": stale,
-                                     "evidence_url": args.evidence or "", "notes": args.notes or ""})
+                                     "evidence_url": evidence, "notes": args.notes or ""})
     _print(f"Recorded {entry['tool']} {entry['version']}: {entry['verdict']}")
     return 0
 
@@ -195,13 +216,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_pass)
 
+    p = sub.add_parser("pinscan", help="Count public GitHub projects pinning versions that misread six-digit IDs "
+                                       "(needs GITHUB_TOKEN)")
+    p.set_defaults(func=cmd_pinscan)
+
     p = sub.add_parser("record-manual", help="Record a hand-tested result (e.g. Gpredict)")
     p.add_argument("--tool", required=True)
     p.add_argument("--version", required=True)
     p.add_argument("--alpha5", required=True, choices=OUTCOMES)
     p.add_argument("--omm", default="not_tested", choices=OUTCOMES)
     p.add_argument("--stale-warning", default="unknown", choices=("yes", "no", "unknown"))
-    p.add_argument("--evidence", help="URL to a screenshot, issue or commit")
+    evidence = p.add_mutually_exclusive_group()
+    evidence.add_argument("--evidence", help="URL to a screenshot, issue or commit")
+    evidence.add_argument("--evidence-file", help="Path to a screenshot; copied into docs/evidence/")
     p.add_argument("--notes")
     p.set_defaults(func=cmd_record_manual)
 
@@ -223,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args, settings)
     except (FetchError, DataError, PassCheckError, PropagationError, ManualResultError, ExportError,
-            ValueError) as exc:
+            PinScanError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

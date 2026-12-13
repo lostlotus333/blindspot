@@ -11,8 +11,9 @@ from datetime import date
 from typing import Any
 
 from .config import ANALYST_RANGE_START, FIRST_SIX_DIGIT_NUMBER, HEADLINE_DATE, Settings
+from .http import cache_info
 from .ingest import GP_ACTIVE_FILE, load_gp, load_satcat, SATCAT_FILE
-from .store import append_jsonl, iso_now, read_json, read_jsonl, write_json
+from .store import append_jsonl, iso_now, read_json, read_jsonl, utc_today, write_json
 
 TYPE_LABELS = {"PAY": "Payload", "R/B": "Rocket body", "DEB": "Debris", "UNK": "Unknown"}
 ACTIVE_STATUS_CODES = {"+", "P", "B", "S", "X"}
@@ -31,12 +32,12 @@ def _has_elements(row: dict[str, str]) -> bool:
 
 
 def days_since_headline(today: date | None = None) -> int:
-    return ((today or date.today()) - HEADLINE_DATE).days
+    return ((today or utc_today()) - HEADLINE_DATE).days
 
 
 def compute_census(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]] | None,
                    today: date | None = None) -> dict[str, Any]:
-    today = today or date.today()
+    today = today or utc_today()
     in_orbit = [row for row in satcat if _in_orbit(row)]
     tracked = [row for row in in_orbit if _has_elements(row)]
     blind = [row for row in tracked if int(row["NORAD_CAT_ID"]) >= FIRST_SIX_DIGIT_NUMBER]
@@ -62,6 +63,8 @@ def compute_census(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]]
         active_total = len(active_rows)
         active_source = "SATCAT operational-status codes"
 
+    reconciliation = _reconcile_active(satcat, gp_active, blind) if gp_active is not None else None
+
     newest = sorted(blind_regular, key=lambda row: int(row["NORAD_CAT_ID"]), reverse=True)[:12]
     return {
         "generated_at": iso_now(),
@@ -76,6 +79,7 @@ def compute_census(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]]
         "active_payloads_blind": active_blind,
         "active_payloads_total": active_total,
         "active_source": active_source,
+        "active_reconciliation": reconciliation,
         "highest_catalog_number": highest,
         "numbers_assigned_since_headline": assigned,
         "assigned_per_week": per_week,
@@ -93,22 +97,82 @@ def compute_census(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]]
     }
 
 
+def _reconcile_active(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]],
+                      blind: list[dict[str, str]]) -> dict[str, Any]:
+    """Explain why CelesTrak's active six-digit count differs from the census's six-digit payload count.
+
+    The active list is CelesTrak's choice of working satellites; the census counts SATCAT objects that
+    orbit the Earth on their own. Docked spacecraft (SATCAT orbit centre = a space station) and the odd
+    non-payload in the active list account for the difference.
+    """
+    by_number = {int(row["NORAD_CAT_ID"]): row for row in satcat}
+    active_six = sorted(int(r["NORAD_CAT_ID"]) for r in gp_active
+                        if int(r["NORAD_CAT_ID"]) >= FIRST_SIX_DIGIT_NUMBER)
+    active_set = set(active_six)
+    by_type = Counter(TYPE_LABELS.get(by_number.get(n, {}).get("OBJECT_TYPE", ""), "Not in SATCAT")
+                      for n in active_six)
+    docked = [n for n in active_six if by_number.get(n, {}).get("OBJECT_TYPE") == "PAY"
+              and not by_number[n].get("DECAY_DATE") and not _in_orbit(by_number[n])]
+    census_payloads = [row for row in blind if row.get("OBJECT_TYPE") == "PAY"]
+    not_active = [int(row["NORAD_CAT_ID"]) for row in census_payloads if int(row["NORAD_CAT_ID"]) not in active_set]
+    return {
+        "active_six_digit": len(active_six),
+        "active_by_type": dict(by_type.most_common()),
+        "active_payloads_docked": len(docked),
+        "census_payloads": len(census_payloads),
+        "census_payloads_not_in_active_list": len(not_active),
+    }
+
+
+def data_sources(settings: Settings) -> dict[str, Any]:
+    """When each input was downloaded, and whether a failed download left an older copy in use."""
+    sources = {}
+    for key, filename, label in (("satcat", SATCAT_FILE, "CelesTrak SATCAT"),
+                                 ("gp_active", GP_ACTIVE_FILE, "CelesTrak GP (active satellites)")):
+        info = cache_info(settings.raw_dir / filename)
+        if info:
+            sources[key] = {"label": label, "url": info.get("url"), "fetched_at": info.get("fetched_at"),
+                            "stale": info["stale"], "last_failed_at": info.get("last_failed_at")}
+    return sources
+
+
 def run_census(settings: Settings) -> dict[str, Any]:
     satcat = load_satcat(settings.raw_dir / SATCAT_FILE)
     gp_path = settings.raw_dir / GP_ACTIVE_FILE
     gp_active = load_gp(gp_path) if gp_path.exists() else None
     result = compute_census(satcat, gp_active)
+    result["data_sources"] = data_sources(settings)
     write_json(settings.results_dir / "census.json", result)
-    append_jsonl(settings.results_dir / "census_history.jsonl", {
-        "at": result["generated_at"], "blind_in_orbit": result["blind_in_orbit"],
-        "active_payloads_blind": result["active_payloads_blind"],
-    })
+
+    # One history point per download: re-running the census on cached data adds nothing new.
+    data_at = (result["data_sources"].get("satcat") or {}).get("fetched_at") or result["generated_at"]
+    history_path = settings.results_dir / "census_history.jsonl"
+    previous = read_jsonl(history_path)
+    if not previous or previous[-1].get("data_at") != data_at:
+        append_jsonl(history_path, {
+            "at": result["generated_at"], "data_at": data_at, "blind_in_orbit": result["blind_in_orbit"],
+            "active_payloads_blind": result["active_payloads_blind"],
+        })
     return result
+
+
+def dedupe_history(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse repeated points from the same download (older files have no `data_at`, so use the values)."""
+    out: list[dict[str, Any]] = []
+    for record in records:
+        key = record.get("data_at") or (record.get("blind_in_orbit"), record.get("active_payloads_blind"),
+                                        str(record.get("at", ""))[:10])
+        if out and (out[-1].get("data_at") or (out[-1].get("blind_in_orbit"), out[-1].get("active_payloads_blind"),
+                                               str(out[-1].get("at", ""))[:10])) == key:
+            continue
+        out.append(record)
+    return out
 
 
 def load_census(settings: Settings) -> dict[str, Any] | None:
     result = read_json(settings.results_dir / "census.json")
     if result is not None:
-        result["history"] = read_jsonl(settings.results_dir / "census_history.jsonl")[-60:]
+        result["history"] = dedupe_history(read_jsonl(settings.results_dir / "census_history.jsonl"))[-60:]
         result["days_since_headline"] = days_since_headline()
+        result["data_sources"] = data_sources(settings) or result.get("data_sources", {})
     return result

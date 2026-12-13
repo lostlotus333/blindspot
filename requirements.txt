@@ -5,4 +5,3 @@ pydantic==2.14.4
 sgp4==2.27
 skyfield==1.55
 numpy==2.5.5
-pytest==9.2.0

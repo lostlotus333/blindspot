@@ -1,6 +1,6 @@
 /* Blindspot dashboard. Works in two modes:
  *  - live: talks to the FastAPI server (`python -m blindspot serve`)
- *  - snapshot: data embedded by `python -m blindspot export` (read-only, works offline)
+ *  - snapshot: data embedded by `python -m blindspot export` (works offline, read-only)
  */
 // Runs once the DOM exists, whether loaded with `defer` (server) or inlined in <head> (offline export).
 function blindspotMain() {
@@ -8,31 +8,109 @@ function blindspotMain() {
 
   const SNAPSHOT = window.BLINDSPOT_SNAPSHOT || null;
   const LIVE = SNAPSHOT === null;
-  const HEADLINE_DATE = (SNAPSHOT && SNAPSHOT.headline_date) || "2026-07-11";
+  const HEADLINE_DATE = "2026-07-11";
   const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const INTRO_KEY = "blindspot.introSeen.v1";
-  const loaded = new Set();
+  const DEG = Math.PI / 180;
+  const SIX = 100000;
+  const ALPHA5_MAX = 339999;
+  let STATUS = null;          // /api/status in live mode
+  let CAN_ACT = LIVE;         // false in snapshot mode and on a read-only server
   const dataCache = new Map();
+  const DATA = { census: null, audit: null, scorecard: null, pinscan: null, manual: [] };
 
-  // ---------- helpers ----------
+  // =====================================================================
+  // Helpers
+  // =====================================================================
   const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (value, digits = 0) => (value === null || value === undefined || value === "" || Number.isNaN(Number(value)))
     ? "—" : Number(value).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
-  const pill = (label, kind) => `<span class="pill pill--${kind}">${esc(label)}</span>`;
-  const dateOnly = (iso) => (iso ? String(iso).slice(0, 10) : "—");
-  const utc = (iso) => (iso ? `${String(iso).replace("T", " ").slice(0, 19)} UTC` : "—");
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  const storage = {
-    get(key) { try { return window.localStorage.getItem(key); } catch (_) { return null; } },
-    set(key, value) { try { window.localStorage.setItem(key, value); } catch (_) { /* private mode */ } },
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const pill = (label, kind, title) => `<span class="pill pill--${kind}"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</span>`;
+  const st = (kind, html) => `<span class="st st--${kind}">${html}</span>`;
+  const utc = (iso) => (iso ? `${String(iso).replace("T", " ").slice(0, 16)} UTC` : "—");
+  const toDate = (iso) => new Date(String(iso).length === 10 ? `${iso}T00:00:00Z` : iso);
+  const niceDate = (iso) => {
+    if (!iso) return "—";
+    const d = toDate(iso);
+    return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   };
+  const monthYear = (iso) => {
+    const d = toDate(iso);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+  };
+  const list = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
+  const link = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+  const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
 
+  function ageText(iso) {
+    const ms = Date.now() - Date.parse(iso);
+    if (!Number.isFinite(ms)) return "unknown age";
+    const hours = ms / 3.6e6;
+    if (hours < 1) return "under 1 h";
+    if (hours < 48) return `${Math.round(hours)} h`;
+    return `${Math.round(hours / 24)} days`;
+  }
   function daysSinceHeadline() {
     const [y, m, d] = HEADLINE_DATE.split("-").map(Number);
     const now = new Date();
     return Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - Date.UTC(y, m - 1, d)) / 86400000);
+  }
+  const NUMBER_WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+  function monthsLater() {
+    const months = Math.floor(daysSinceHeadline() / 30.44);
+    if (months < 1) return "Weeks";
+    return months < NUMBER_WORDS.length ? `${NUMBER_WORDS[months]} month${months === 1 ? "" : "s"}` : `${months} months`;
+  }
+
+  // Name in title case for display ("SARAMAGO" → "Saramago"); short all-caps words stay as acronyms.
+  function displayName(name) {
+    const text = String(name || "").trim();
+    if (!text || /[a-z]/.test(text)) return text;
+    return text.replace(/[A-Z][A-Z']*/g, (w) => (w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()));
+  }
+
+  // SATCAT owner codes (https://celestrak.org/satcat/sources.php), for tooltips.
+  const OWNERS = {
+    US: "United States", CIS: "Russia / former Soviet Union (CIS)", PRC: "China", UK: "United Kingdom", FR: "France",
+    GER: "Germany", JPN: "Japan", IND: "India", ESA: "European Space Agency", ISS: "International Space Station partners",
+    POR: "Portugal", SKOR: "South Korea", NKOR: "North Korea", CA: "Canada", IT: "Italy", SPN: "Spain", ISRA: "Israel",
+    NZ: "New Zealand", AUS: "Australia", BRAZ: "Brazil", UAE: "United Arab Emirates", TBD: "Owner to be determined",
+    SES: "SES (satellite operator)", O3B: "O3b Networks", GLOB: "Globalstar", ORB: "Orbcomm", IRID: "Iridium",
+    EUTE: "Eutelsat", ITSO: "Intelsat", EUME: "EUMETSAT", AB: "Arab Satellite Communications Organization",
+    FIN: "Finland", NOR: "Norway", SWED: "Sweden", SING: "Singapore", TWN: "Taiwan", TURK: "Turkey", ARGN: "Argentina",
+    LUXE: "Luxembourg", NETH: "Netherlands", SAFR: "South Africa", EGYP: "Egypt", KAZ: "Kazakhstan", IRAN: "Iran",
+    MEX: "Mexico", THAI: "Thailand", INDO: "Indonesia", PHIL: "Philippines", VTNM: "Vietnam", BEL: "Belgium",
+    DEN: "Denmark", SWTZ: "Switzerland", POL: "Poland", CZE: "Czech Republic", AUT: "Austria", UKR: "Ukraine",
+    PAKI: "Pakistan", CHLE: "Chile", PER: "Peru", COL: "Colombia", MALA: "Malaysia", NIG: "Nigeria", SAUD: "Saudi Arabia",
+    QAT: "Qatar", LTU: "Lithuania", EST: "Estonia", HUN: "Hungary", GREC: "Greece", BGD: "Bangladesh", NPL: "Nepal",
+  };
+  const ownerName = (code) => OWNERS[code] || code;
+  const ownerHtml = (code) => (code ? `<abbr title="${esc(OWNERS[code] ? `${OWNERS[code]} (CelesTrak owner code)` : "CelesTrak owner code")}">${esc(code)}</abbr>` : "—");
+
+  // A green / amber / red dot with "<label>: N h old"; amber over a day, red if the latest download failed.
+  function dataChip(el, { label, iso, stale = false, href = "", hrefText = "" }) {
+    if (!el) return;
+    if (!iso) { el.hidden = true; return; }
+    const hours = (Date.now() - Date.parse(iso)) / 3.6e6;
+    el.className = `data-chip${stale ? " data-chip--stale" : hours > 24 ? " data-chip--old" : ""}`;
+    el.title = `${label} ${utc(iso)}${stale ? ". The latest download failed, so this older copy is in use." : ""}`;
+    el.innerHTML = `${esc(label)}: ${esc(ageText(iso))} old${stale ? " · download failed" : ""}${href ? ` · ${link(href, hrefText || "source")}` : ""}`;
+    el.hidden = false;
+  }
+
+  // Lay out cards on a 6-column grid so the last row is always filled (no lonely card, no empty slot).
+  function balance(container, maxCols = 3) {
+    const items = [...container.children];
+    const n = items.length;
+    if (!n) return;
+    const cols = n === 4 ? 2 : Math.min(maxCols, n);
+    const rem = n % cols;
+    items.forEach((el, i) => { el.style.gridColumn = `span ${rem && i >= n - rem ? 6 / rem : 6 / cols}`; });
+    container.classList.add("balanced");
   }
 
   class ApiError extends Error {
@@ -44,7 +122,7 @@ function blindspotMain() {
     try {
       response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
     } catch (_) {
-      throw new ApiError("Cannot reach the Blindspot server. Is `python -m blindspot serve` running?", 0);
+      throw new ApiError("Can't reach the Blindspot server. Is `python -m blindspot serve` still running?", 0);
     }
     let body = null;
     try { body = await response.json(); } catch (_) { /* non-JSON error page */ }
@@ -61,47 +139,59 @@ function blindspotMain() {
   async function getData(name, { fresh = false } = {}) {
     if (!LIVE) {
       const value = SNAPSHOT[name];
-      if (!value) throw new ApiError(`This snapshot does not include ${name} results.`, 404);
+      if (!value) throw new ApiError("Not included in this snapshot.", 404);
       return value;
     }
     if (!fresh && dataCache.has(name)) return dataCache.get(name);
+    // Skip a request the server has already said would 404 (keeps the console clean).
+    if (!fresh && STATUS && STATUS.results && STATUS.results[name] === false) throw new ApiError("Not created yet.", 404);
     const value = await api(`/api/${name}`);
     dataCache.set(name, value);
     return value;
   }
-  // Resolves to the data, or null when it is missing; never rejects (used for optional context).
-  const tryData = (name) => getData(name).catch(() => null);
+  const tryData = (name, opts) => getData(name, opts).catch(() => null);
+  async function loadManual() {
+    if (!LIVE) return (SNAPSHOT.audit && SNAPSHOT.audit.manual) || [];
+    return api("/api/manual").catch(() => []);
+  }
+  const gpredictManual = () => {
+    const entries = DATA.manual.filter((m) => /gpredict/i.test(m.tool));
+    return entries.find((m) => m.version === "2.7") || entries.sort((a, b) => cmpVersion(b.version, a.version))[0] || null;
+  };
 
-  // ---------- states ----------
-  const loading = (el, rows = 3) => {
-    el.innerHTML = `<div class="skeleton skeleton--hero"></div>${'<div class="skeleton skeleton--row"></div>'.repeat(rows)}`;
+  // =====================================================================
+  // Loading, empty and error states
+  // =====================================================================
+  const SKELETONS = {
+    stats: '<div class="sk-grid sk-grid--stats"><div class="sk" style="height:110px"></div><div class="sk" style="height:110px"></div><div class="sk" style="height:110px"></div><div class="sk" style="height:110px"></div></div>',
+    table: '<div class="sk-grid"><div class="sk" style="height:46px"></div><div class="sk" style="height:220px"></div></div>',
+    cards: '<div class="sk-grid sk-grid--cards"><div class="sk" style="height:220px"></div><div class="sk" style="height:220px"></div><div class="sk" style="height:220px"></div></div>',
+    dish: '<div class="sk-grid sk-grid--dish"><div class="sk" style="height:420px"></div><div class="sk" style="height:420px"></div></div>',
   };
-  const empty = (el, title, message, command) => {
-    el.innerHTML = `<div class="state"><h3>${esc(title)}</h3><p>${esc(message)}</p>
-      ${command ? `<p><code>${esc(command)}</code></p>` : ""}</div>`;
-  };
-  const failure = (el, message, retry) => {
-    el.innerHTML = `<div class="state state--error"><h3>Something went wrong</h3><p>${esc(message)}</p>
+  const skeleton = (el, kind) => { el.innerHTML = SKELETONS[kind] || SKELETONS.table; };
+  function empty(el, title, message, devCommand) {
+    el.innerHTML = `<div class="state"><h4>${esc(title)}</h4><p>${esc(message)}</p>
+      ${devCommand && CAN_ACT ? `<p class="note">To create it: <code>${esc(devCommand)}</code></p>` : ""}</div>`;
+  }
+  function failure(el, title, message, retry) {
+    el.innerHTML = `<div class="state state--error"><h4>${esc(title)}</h4><p>${esc(message)}</p>
       ${retry ? '<button class="btn" type="button" data-retry>Try again</button>' : ""}</div>`;
     if (retry) $("[data-retry]", el).addEventListener("click", retry);
-  };
-
-  async function loadSection(name, el, render, emptyInfo, { fresh = false } = {}) {
-    loading(el);
-    try {
-      render(await getData(name, { fresh }));
-    } catch (err) {
-      if (err.status === 404) empty(el, emptyInfo.title, err.message, LIVE ? emptyInfo.command : "");
-      else failure(el, err.message, () => loadSection(name, el, render, emptyInfo, { fresh: true }));
-    }
   }
+  const missing = (el, what, command) => (LIVE
+    ? empty(el, `No ${what} yet`, "Re-run the evidence below to create it.", command)
+    : empty(el, "Not included in this snapshot", `This report was exported before the ${what} existed.`));
 
-  // ---------- background jobs ----------
+  // =====================================================================
+  // Background jobs, with progress and a time estimate
+  // =====================================================================
+  const markHave = (...names) => { if (STATUS && STATUS.results) names.forEach((n) => { STATUS.results[n] = true; }); };
+
   async function runJob(url, jobEl, button, onDone, body) {
     button.disabled = true;
     jobEl.hidden = false;
     jobEl.className = "job";
-    jobEl.innerHTML = `<div class="job__title"><span class="spinner"></span>Starting…</div>`;
+    jobEl.innerHTML = '<div class="job__title"><span class="spinner"></span>Starting…</div>';
     try {
       let job = await api(url, { method: "POST", body: JSON.stringify(body || {}) });
       while (job.state === "running") {
@@ -113,273 +203,560 @@ function blindspotMain() {
       if (job.state === "done") await onDone();
     } catch (err) {
       jobEl.className = "job job--failed";
-      jobEl.innerHTML = `<div class="job__title">Failed</div>${esc(err.message)}`;
+      jobEl.innerHTML = `<div class="job__title">Couldn't start</div>${esc(err.message)}`;
     } finally {
       button.disabled = false;
     }
   }
 
   function renderJob(el, job) {
+    let progress = "";
+    const p = job.progress;
+    if (p && p.total) {
+      const pct = (p.done / p.total) * 100;
+      const elapsed = (Date.now() - Date.parse(job.started_at)) / 1000;
+      const eta = p.done > 0 && p.done < p.total ? Math.round((elapsed / p.done) * (p.total - p.done)) : null;
+      progress = `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}"><span style="width:${pct}%"></span></div>
+        <div>Step ${Math.min(p.done + 1, p.total)} of ${p.total}${p.label && p.label !== "done" ? `: ${esc(p.label)}` : ""}${eta !== null ? ` · about ${eta < 90 ? `${eta} s` : `${Math.round(eta / 60)} min`} left` : ""}</div>`;
+    }
     const title = job.state === "running" ? '<span class="spinner"></span>Working…'
       : job.state === "done" ? "Done" : `Failed: ${esc(job.error || "")}`;
     el.className = `job${job.state === "failed" ? " job--failed" : ""}`;
-    el.innerHTML = `<div class="job__title">${title}</div>${job.log.map((l) => `<div>${esc(l)}</div>`).join("")}`;
+    el.innerHTML = `<div class="job__title">${title}</div>${progress}${job.log.slice(-8).map((l) => `<div>${esc(l)}</div>`).join("")}`;
     el.scrollTop = el.scrollHeight;
   }
 
   // =====================================================================
-  // Starfield background
+  // Starfield: drawn once (and on resize). Denser along a diagonal band, with a few four-point sparkles.
   // =====================================================================
-  const Starfield = (() => {
+  function drawStarfield() {
     const canvas = $("#starfield");
     const ctx = canvas.getContext("2d");
-    let stars = [];
-    let w = 0, h = 0, last = 0;
-
-    function resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      w = window.innerWidth; h = window.innerHeight;
-      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const count = Math.round(clamp((w * h) / 5200, 80, 320));
-      stars = Array.from({ length: count }, () => ({
-        x: Math.random() * w, y: Math.random() * h, r: Math.random() * 1.1 + 0.2,
-        base: Math.random() * 0.5 + 0.25, phase: Math.random() * Math.PI * 2, speed: Math.random() * 0.8 + 0.2,
-        tint: Math.random() < 0.12 ? "156,220,254" : Math.random() < 0.06 ? "240,163,94" : "230,230,240",
-      }));
-      draw(performance.now());
-    }
-
-    function draw(now) {
-      ctx.clearRect(0, 0, w, h);
-      const t = now / 1000;
-      for (const s of stars) {
-        const a = REDUCED_MOTION ? s.base : s.base + Math.sin(t * s.speed + s.phase) * 0.22;
-        ctx.fillStyle = `rgba(${s.tint},${clamp(a, 0.05, 1)})`;
-        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth, h = window.innerHeight;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    let seed = 7;
+    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const count = Math.round(clamp((w * h) / 2200, 160, 900));
+    // The band runs from lower-left to upper-right; stars cluster within ~18% of the viewport around it.
+    const bandDist = (x, y) => Math.abs((y - h * 0.95) + (x * (h * 0.9)) / w) / h;
+    for (let i = 0; i < count; i += 1) {
+      let x = rand() * w, y = rand() * h;
+      if (rand() < 0.45) {   // pull some stars into the band
+        const t = rand();
+        x = t * w; y = h * 0.95 - (t * h * 0.9) + (rand() - 0.5) * h * 0.3;
       }
+      const inBand = bandDist(x, y) < 0.16;
+      const r = rand() ** 3 * (inBand ? 1.2 : 1.0) + 0.25;
+      const a = rand() * 0.55 + (inBand ? 0.25 : 0.12);
+      const tint = rand() < 0.12 ? "255,200,235" : rand() < 0.22 ? "200,190,255" : "245,242,255";
+      ctx.fillStyle = `rgba(${tint},${a})`;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     }
-
-    function loop(now) {
-      if (now - last > 50) {           // ~20 fps is plenty for a twinkle
-        for (const s of stars) { s.x -= 0.02 * s.speed; if (s.x < -2) s.x = w + 2; }
-        draw(now); last = now;
-      }
-      requestAnimationFrame(loop);
+    const sparkles = Math.round(clamp((w * h) / 90000, 6, 18));
+    for (let i = 0; i < sparkles; i += 1) {
+      const x = rand() * w, y = rand() * h, s = 3 + rand() * 5;
+      ctx.strokeStyle = `rgba(255,255,255,${0.35 + rand() * 0.35})`;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(x - s, y); ctx.lineTo(x + s, y); ctx.moveTo(x, y - s); ctx.lineTo(x, y + s); ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      ctx.beginPath(); ctx.arc(x, y, 0.9, 0, Math.PI * 2); ctx.fill();
     }
-
-    function start() {
-      resize();
-      window.addEventListener("resize", resize);
-      if (!REDUCED_MOTION) requestAnimationFrame(loop);
-    }
-    return { start };
-  })();
+  }
 
   // =====================================================================
-  // Intro: the problem in four steps
+  // Glossary and hover/tap definitions
   // =====================================================================
-  const Intro = (() => {
-    const root = $("#intro");
-    const steps = [...root.querySelectorAll(".intro__step")];
-    const dots = [...root.querySelectorAll(".intro__dot")];
-    const back = $("#intro-back");
-    const next = $("#intro-next");
-    let index = 0;
-    let timers = [];
-    let returnFocus = null;
+  const GLOSSARY = {
+    catalog: ["Catalog number", "The number the US Space Force gives each tracked object, in order. Also called the NORAD ID. The ISS is 25544."],
+    tle: ["TLE", "Two-line element set: an object's orbit written as two 69-character lines of fixed-width text, a format from the 1960s. The catalog number gets characters 3–7, so five digits."],
+    alpha5: ["Alpha-5", "A workaround that fits numbers up to 339999 into five characters by writing the first two digits as a letter: A = 10, B = 11 … Z = 33 (I and O are skipped). 100000 becomes A0000."],
+    omm: ["OMM", "Orbit Mean-elements Message: the same orbit data as JSON, XML, CSV or KVN, with no five-digit limit. CelesTrak publishes six-digit objects only in these formats."],
+    sgp4: ["SGP4", "The standard model that turns TLE or OMM data into a satellite position. python-sgp4 and satellite.js implement it; Skyfield uses python-sgp4."],
+    epoch: ["Epoch", "The moment the orbit data describes. Predictions drift the further you get from it: roughly 1–3 km a day in low orbit."],
+    beamwidth: ["Beamwidth", "How wide an antenna's beam is, in degrees. A narrow beam reaches farther but has to point more precisely."],
+    cospar: ["COSPAR ID", "The international designator: launch year, launch number and piece letter, such as 1998-067A for the ISS."],
+  };
+  const term = (key, text) => `<dfn class="term" data-term="${key}" tabindex="0">${esc(text || GLOSSARY[key][0])}</dfn>`;
 
-    const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
-    const later = (fn, ms) => timers.push(setTimeout(fn, REDUCED_MOTION ? 0 : ms));
-
-    function renderOdometer(value) {
-      const digits = String(value).split("");
-      const el = $("#odometer");
-      if (digits.length <= 5) {
-        el.innerHTML = `<span class="odometer__frame">${digits.map((d) => `<span class="odometer__slot">${d}</span>`).join("")}</span>`;
-      } else {
-        el.innerHTML = `<span class="odometer__slot odometer__slot--over" title="Does not fit">${digits[0]}</span>
-          <span class="odometer__frame">${digits.slice(1).map((d) => `<span class="odometer__slot">${d}</span>`).join("")}</span>`;
-      }
+  const Terms = (() => {
+    const tip = $("#term-tip");
+    let current = null;
+    function show(el) {
+      const entry = GLOSSARY[el.dataset.term];
+      if (!entry) return;
+      current = el;
+      tip.innerHTML = `<b>${esc(entry[0])}</b>: ${esc(entry[1])}`;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect();
+      const top = r.bottom + 8 + tip.offsetHeight > window.innerHeight ? r.top - tip.offsetHeight - 8 : r.bottom + 8;
+      tip.style.left = `${clamp(r.left, 8, window.innerWidth - tip.offsetWidth - 8)}px`;
+      tip.style.top = `${top}px`;
     }
-
-    function playOdometer() {
-      $("#alpha5-demo").classList.remove("is-shown");
-      const sequence = [99996, 99997, 99998, 99999, 100000];
-      sequence.forEach((value, i) => later(() => renderOdometer(value), i * 520));
-      later(() => $("#alpha5-demo").classList.add("is-shown"), sequence.length * 520 + 500);
-    }
-
-    async function playDots() {
-      const grid = $("#dot-grid");
-      const census = await tryData("census");
-      const pct = census && census.active_payloads_total
-        ? Math.max(1, Math.round((census.active_payloads_blind / census.active_payloads_total) * 100)) : 7;
-      const six = new Set(Array.from({ length: pct }, (_, i) => Math.floor((i + 0.5) * (100 / pct))));
-      grid.classList.remove("is-fading");
-      grid.innerHTML = Array.from({ length: 100 }, (_, i) => `<span class="${six.has(i) ? "is-six" : ""}"></span>`).join("");
-      $("#dot-caption").innerHTML = census
-        ? `<strong>${pct} in every 100</strong> active satellites already have six-digit numbers (${num(census.active_payloads_blind)} today).`
-        : `Every new satellite now has a six-digit number.`;
-      later(() => grid.classList.add("is-fading"), 900);
-      if (census) {
-        $("#intro-final-text").innerHTML = `In a tool that only reads five-digit numbers, <strong>${num(census.blind_in_orbit)} objects</strong>
-          simply vanish, and some libraries fail silently: no error, just the wrong satellite. Blindspot measures the gap
-          and tests which libraries are fixed.`;
-      }
-    }
-
-    function go(i) {
-      clearTimers();
-      index = clamp(i, 0, steps.length - 1);
-      steps.forEach((s, k) => s.classList.toggle("is-active", k === index));
-      dots.forEach((d, k) => { d.classList.toggle("is-active", k === index); d.setAttribute("aria-selected", String(k === index)); });
-      back.disabled = index === 0;
-      next.textContent = index === steps.length - 1 ? "Explore the sky →" : "Next";
-      if (index === 2) playOdometer();
-      if (index === 3) playDots();
-    }
-
-    function open() {
-      returnFocus = document.activeElement;
-      root.hidden = false;
-      root.classList.remove("is-leaving");
-      document.body.style.overflow = "hidden";
-      go(0);
-      next.focus();
-    }
-
-    function close() {
-      clearTimers();
-      storage.set(INTRO_KEY, "1");
-      root.classList.add("is-leaving");
-      document.body.style.overflow = "";
-      setTimeout(() => { root.hidden = true; }, REDUCED_MOTION ? 0 : 500);
-      const target = returnFocus && returnFocus !== document.body ? returnFocus : $("#sky-canvas");
-      if (target && target.focus) target.focus({ preventScroll: true });
-    }
-
-    function onKey(event) {
-      if (root.hidden) return;
-      if (event.key === "Escape") { event.preventDefault(); close(); }
-      else if (event.key === "ArrowRight") { event.preventDefault(); if (index < steps.length - 1) go(index + 1); }
-      else if (event.key === "ArrowLeft") { event.preventDefault(); go(index - 1); }
-      else if (event.key === "Tab") {   // keep focus inside the dialog
-        const focusable = [...root.querySelectorAll("button:not([disabled])")];
-        const first = focusable[0], last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-      }
-    }
-
+    function hide() { tip.hidden = true; current = null; }
     function init() {
-      back.addEventListener("click", () => go(index - 1));
-      next.addEventListener("click", () => (index === steps.length - 1 ? close() : go(index + 1)));
-      $("#intro-skip").addEventListener("click", close);
-      dots.forEach((d) => d.addEventListener("click", () => go(Number(d.dataset.goto))));
-      document.addEventListener("keydown", onKey);
-      $("#replay-intro").addEventListener("click", open);
-      if (!storage.get(INTRO_KEY)) open();
+      document.addEventListener("mouseover", (e) => { const t = e.target.closest(".term"); if (t) show(t); });
+      document.addEventListener("mouseout", (e) => { if (e.target.closest(".term")) hide(); });
+      document.addEventListener("focusin", (e) => { const t = e.target.closest(".term"); if (t) show(t); });
+      document.addEventListener("focusout", (e) => { if (e.target.closest(".term")) hide(); });
+      document.addEventListener("click", (e) => {
+        const t = e.target.closest(".term");
+        if (t) { if (current === t) hide(); else show(t); } else if (current) hide();
+      });
+      window.addEventListener("scroll", hide, { passive: true });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+      $("#glossary").innerHTML = Object.values(GLOSSARY)
+        .map(([name, text]) => `<div><dt>${esc(name)}</dt><dd>${esc(text)}</dd></div>`).join("");
     }
-    return { init, open };
+    return { init };
   })();
 
   // =====================================================================
-  // Sky map: real satellites on real orbits, rendered on a canvas
+  // Alpha-5 and TLE formatting (a port of blindspot/tle.py, used for display)
   // =====================================================================
-  const Sky = (() => {
-    const MU = 398600.4418;            // km^3/s^2
-    const RE = 6378.137;               // km
-    const TWO_PI = Math.PI * 2;
-    const DEG = Math.PI / 180;
-    const SIX = 100000;
-    const ALPHA5 = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-    const COLORS = { six: "240,163,94", five: "86,156,214", sel: "78,201,176" };
-    const VIEW_DEFAULT = { yaw: -0.5, pitch: 0.42, radius: 12500 };
-    const LABELLED = new Set([100000, 25544]);
+  const A5 = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  function alpha5Encode(n) {
+    if (n < SIX) return String(n).padStart(5, "0");
+    if (n > ALPHA5_MAX) return null;
+    return A5[Math.floor(n / 10000) - 10] + String(n % 10000).padStart(4, "0");
+  }
+  function tleChecksum(line) {
+    let total = 0;
+    for (const ch of line.slice(0, 68)) { if (ch >= "0" && ch <= "9") total += Number(ch); else if (ch === "-") total += 1; }
+    return total % 10;
+  }
+  function fmtEpoch(ms) {
+    const d = new Date(ms);
+    const start = Date.UTC(d.getUTCFullYear(), 0, 1);
+    const doy = Math.round(((ms - start) / 86400000 + 1) * 1e8) / 1e8;
+    return String(d.getUTCFullYear() % 100).padStart(2, "0") + doy.toFixed(8).padStart(12, "0");
+  }
+  function fmtAssumed(v) {
+    if (Math.abs(v) >= 1) return null;
+    return (v < 0 ? "-" : " ") + Math.abs(v).toFixed(8).slice(1);
+  }
+  function fmtExponent(v) {
+    if (!v) return " 00000-0";
+    let exp = Math.floor(Math.log10(Math.abs(v))) + 1;
+    let mant = Math.round((Math.abs(v) / 10 ** exp) * 100000);
+    if (mant >= 100000) { mant = Math.floor(mant / 10); exp += 1; }
+    if (exp < -9 || exp > 9) return null;
+    return (v < 0 ? "-" : " ") + String(mant).padStart(5, "0") + (exp < 0 ? "-" : "+") + Math.abs(exp);
+  }
+  function fmtIntl(id) {
+    const t = String(id || "").trim();
+    return (t.length >= 9 && t[4] === "-" ? `${t.slice(2, 4)}${t.slice(5, 8)}${t.slice(8)}` : t.replace("-", "")).padEnd(8).slice(0, 8);
+  }
+  // [line1, line2] in Space-Track's Alpha-5 form, or null if the object can't be written as a TLE.
+  function objectTle(o) {
+    if (!o.full) return null;
+    const sat = alpha5Encode(o.catnr);
+    const dot = fmtAssumed(o.mmDot), ddot = fmtExponent(o.mmDdot), bstar = fmtExponent(o.bstar);
+    if (!sat || dot === null || ddot === null || bstar === null || !Number.isFinite(o.epochMs)) return null;
+    const l1 = `1 ${sat}U ${fmtIntl(o.objectId)} ${fmtEpoch(o.epochMs)} ${dot} ${ddot} ${bstar} 0 ${String(o.elset % 10000).padStart(4)}`;
+    const l2 = `2 ${sat} ${o.inc.toFixed(4).padStart(8)} ${o.raanDeg.toFixed(4).padStart(8)} ${o.ecc.toFixed(7).slice(2)} `
+      + `${o.argpDeg.toFixed(4).padStart(8)} ${o.maDeg.toFixed(4).padStart(8)} ${o.meanMotion.toFixed(8).padStart(11)}${String(o.rev % 100000).padStart(5)}`;
+    if (l1.length !== 68 || l2.length !== 68) return null;
+    return [l1 + tleChecksum(l1), l2 + tleChecksum(l2)];
+  }
+  // A TLE line with per-field colours; the catalog-number field is highlighted (with its own padding).
+  function tleHtml(line) {
+    const part = (cls, a, b) => `<span class="${cls}">${esc(line.slice(a, b))}</span>`;
+    if (line[0] === "1") {
+      return part("tk-line", 0, 1) + line.slice(1, 2) + part("tk-slot", 2, 7) + part("tk-class", 7, 8) + " "
+        + part("tk-id", 9, 17) + " " + part("tk-epoch", 18, 32) + part("tk-dim", 32, 69);
+    }
+    return part("tk-line", 0, 1) + line.slice(1, 2) + part("tk-slot", 2, 7) + part("tk-elem", 7, 63) + part("tk-dim", 63, 69);
+  }
+  function slotsHtml(text, { overflow = false, letter = false } = {}) {
+    const chars = String(text).split("");
+    if (overflow && chars.length > 5) {
+      return `<span class="slots">${chars.slice(0, chars.length - 5).map((c) => `<span class="is-over" title="Does not fit">${c}</span>`).join("")}</span><span class="slots-gap"></span><span class="slots">${chars.slice(-5).map((c) => `<span>${c}</span>`).join("")}</span>`;
+    }
+    return `<span class="slots">${chars.map((c, k) => `<span class="${letter && k === 0 && /[A-Z]/.test(c) ? "is-letter" : ""}">${c}</span>`).join("")}</span>`;
+  }
 
+  // =====================================================================
+  // How it works: overflow animation and the "type any number" widget
+  // =====================================================================
+  const Overflow = (() => {
+    const frame = $("#overflow-frame"), spill = $("#overflow-spill");
+    const caption = $("#overflow-caption"), after = $("#overflow-after");
+    let timers = [];
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const slots = (digits, fresh) => digits.split("").map((d) => `<span class="slot${fresh ? " is-new" : ""}">${d}</span>`).join("");
+    function finalState() {
+      spill.innerHTML = '<span class="slot">1</span>';
+      frame.innerHTML = slots("00000");
+      caption.textContent = "100000 needs six slots.";
+      after.classList.add("is-shown");
+    }
+    function play() {
+      timers.forEach(clearTimeout); timers = [];
+      if (REDUCED_MOTION) { finalState(); return; }
+      after.classList.remove("is-shown");
+      spill.innerHTML = "";
+      [69997, 69998, 69999].forEach((n, i) => later(() => {
+        frame.innerHTML = slots(String(n), true);
+        caption.textContent = `#${n}`;
+      }, i * 550));
+      later(() => { caption.textContent = "70000–99999: reserved"; }, 1750);
+      later(() => {
+        frame.innerHTML = slots("00000", true);
+        spill.innerHTML = '<span class="slot">1</span>';
+        caption.textContent = "100000 needs six slots.";
+      }, 3000);
+      later(() => after.classList.add("is-shown"), 3900);
+    }
+    function init() {
+      frame.innerHTML = slots("69997");
+      $("#overflow-replay").addEventListener("click", play);
+      if ("IntersectionObserver" in window && !REDUCED_MOTION) {
+        const io = new IntersectionObserver((entries) => {
+          if (entries.some((e) => e.isIntersecting)) { play(); io.disconnect(); }
+        }, { threshold: 0.6 });
+        io.observe($("#overflow"));
+      } else {
+        finalState();
+      }
+    }
+    return { init };
+  })();
+
+  function renderTry() {
+    const out = $("#try-out");
+    const raw = $("#try-input").value.trim();
+    $$("[data-try]").forEach((b) => b.classList.toggle("is-active", b.dataset.try === raw));
+    if (!/^\d{1,9}$/.test(raw) || Number(raw) === 0) {
+      out.innerHTML = '<p class="note">Type a whole number from 1 to 999999999.</p>';
+      return;
+    }
+    const n = Number(raw);
+    const a5 = alpha5Encode(n);
+    const digits = String(n);
+    const rows = [];
+    const row = (who, what) => rows.push(`<div class="read-row"><div class="read-row__who">${who}</div><div class="read-row__what">${what}</div></div>`);
+    if (n < SIX) row("TLE field (5 characters)", `${slotsHtml(digits.padStart(5, "0"))}${st("good", "fits")}`);
+    else row("TLE field (5 characters)", `${slotsHtml(digits, { overflow: true })}${st("bad", `${digits.length - 5} digit${digits.length > 6 ? "s" : ""} too many`)}`);
+    if (n >= SIX && a5) row(`${term("alpha5")} (Space-Track)`, `${slotsHtml(a5, { letter: true })}<span class="note">${a5[0]} = ${A5.indexOf(a5[0]) + 10}, so ${a5} = ${n}</span>`);
+    if (n > ALPHA5_MAX) row(`${term("alpha5")} (Space-Track)`, st("bad", "can't be written at all: Alpha-5 stops at 339999. Only OMM can carry it."));
+    if (n >= 70000 && n < SIX) row("CelesTrak", '<span class="note">Reserved range: temporary IDs for objects not yet identified.</span>');
+    else row("CelesTrak TLE files", n < SIX ? st("good", "included") : `${st("bad", "not published as TLE")} <span class="note">only as ${term("omm")} (JSON, XML, CSV, KVN)</span>`);
+    if (n < SIX) {
+      row("python-sgp4 2.12–2.13", `<b class="mono">${n}</b> ${st("good", "correct")}`);
+      row("python-sgp4 2.14+, Skyfield", `<b class="mono">${n}</b> ${st("good", "correct")}`);
+      row("satellite.js (4.1.4–7.2.0)", `<b class="mono">"${digits.padStart(5, "0")}"</b> <span class="note">text, but converts to a number fine</span>`);
+    } else if (a5) {
+      row("python-sgp4 2.12–2.13", `<b class="mono pink">0</b> ${st("bad", "wrong satellite, no error")}`);
+      row("python-sgp4 2.14+, Skyfield", `<b class="mono">${n}</b> ${st("good", "correct")}`);
+      row("satellite.js (4.1.4–7.2.0)", `<b class="mono">"${a5}"</b> ${st("partial", `text that isn't a number: lookups by ${n} fail`)}`);
+    } else {
+      row("Every TLE parser", st("bad", "no TLE exists for this number"));
+    }
+    out.innerHTML = rows.join("") + (n >= SIX && a5
+      ? '<p class="note">Library behaviour measured in our audit on #100000 (A0000); every six-digit number uses the same encoding.</p>' : "");
+  }
+
+  const SOURCES = {
+    spaceReview: "https://thespacereview.com/article/3047/1",
+    satnogsStations: "https://network.satnogs.org/stations/",
+    satnogsDb: "https://community.libre.space/t/satnogs-db-release-1-79-1-80-1-81/15669",
+    amsat: "https://www.amsat.se/2026/07/20/satellite-kepler-reaches-six-digit-numbers/",
+    jsr: "https://www.planet4589.org/space/jsr/back/news.858.txt",
+    gpconfForum: "https://community.libre.space/t/the-catalog-passed-99-999-in-july-a-test-corpus-for-tle-omm-parsers/15354",
+    gpconf: "https://generalperturbations.com/",
+    satjs187: "https://github.com/shashwatak/satellite-js/pull/187",
+    gpredict446: "https://github.com/csete/gpredict/pull/446",
+    celestrakFormats: "https://celestrak.org/NORAD/documentation/gp-data-formats.php",
+  };
+
+  // =====================================================================
+  // Object details, shared by the globe panel and the drawer
+  // =====================================================================
+  const RE = 6378.137;
+  const MU = 398600.4418;
+  function orbitClass(o) {
+    const perigee = o.a * (1 - o.e) - RE, apogee = o.a * (1 + o.e) - RE;
+    if (o.e > 0.25) return "Highly elliptical";
+    if (Math.abs(o.a - 42164) < 600 && o.e < 0.05) return "Geostationary";
+    if (apogee < 2000) return "Low Earth orbit";
+    if (perigee > 2000 && apogee < 35000) return "Medium Earth orbit";
+    return "High orbit";
+  }
+  function describe(o) {
+    if (o.catnr === SIX) {
+      return `A Portuguese satellite built by LusoSpace, launched ${esc(niceDate(o.launch))}. On 11 July 2026 it became object number 100,000, the first one too big for the old format.`;
+    }
+    const kind = { Payload: "A satellite", "Rocket body": "A rocket body", Debris: "A piece of debris" }[o.type] || "An object";
+    const ownerText = o.owner ? ownerName(o.owner) : "";
+    const owner = ownerText ? ` from ${/^(United|European|International|Netherlands|Philippines|Czech)/.test(ownerText) ? "the " : ""}${esc(ownerText)}` : "";
+    const launched = o.launch ? `, launched ${esc(niceDate(o.launch))}` : "";
+    return `${kind}${owner}${launched}.${o.catnr >= SIX ? " Catalogued after the five-digit numbers ran out." : ""}`;
+  }
+  function formatsHtml(o) {
+    const six = o.catnr >= SIX;
+    const a5 = alpha5Encode(o.catnr);
+    const old = six ? (a5 ? `<span class="lead">${a5[0]}</span>${a5.slice(1)}` : "—") : String(o.catnr).padStart(5, "0");
+    return `<div class="formats">
+        <div><p class="eyebrow">New format (OMM)</p><div class="formats__value">${o.catnr}</div><p>Any size of number fits.</p></div>
+        <div><p class="eyebrow">Old format (TLE)</p><div class="formats__value">${old}</div>
+          <p>${six ? (a5 ? "A letter replaces the first two digits. Only some tools know the trick." : "Too big even for Alpha-5. Only OMM can carry it.") : "Fits the five slots. Every tool reads it."}</p></div>
+      </div>
+      <p class="sat-panel__verdict">${six
+        ? '<span class="dot dot--six"></span>Tools that only read the old format can\'t see this satellite.'
+        : '<span class="dot dot--five"></span>Older tools can see this one.'}</p>`;
+  }
+
+  function viewLine(v, catnr, a5) {
+    const parts = [];
+    if (v.alpha5 === "pass") parts.push(`<span class="view__ok">TLE: reads #${catnr}</span>`);
+    else if (v.alpha5 === "raw_id") parts.push(`<span class="view__warn">TLE: ID stays as text “${esc(a5 || "")}”</span>`);
+    else if (v.alpha5 === "wrong_id") parts.push(`<span class="view__bad">TLE: reports #${esc(v.seen_id ?? 0)}, no error</span>`);
+    else if (v.alpha5 === "crash") parts.push('<span class="view__bad">TLE: crashes</span>');
+    else parts.push(`<span class="view__bad">TLE: ${esc(String(v.alpha5 || "fails").replace("_", " "))}</span>`);
+    if (v.omm === "pass") parts.push('<span class="view__ok">OMM ✓</span>');
+    else if (v.omm === "unsupported") parts.push('<span class="note">no OMM</span>');
+    else if (v.omm) parts.push('<span class="view__bad">OMM ✗</span>');
+    return parts.join(" · ");
+  }
+  function viewsBlock(views, auditTarget, six, catnr, a5) {
+    if (!views.length) return `<p class="note">${LIVE ? "Re-test the library versions to see how each tool handles this." : "No audit results in this snapshot."}</p>`;
+    if (!six) return '<p class="note">Every audited library version reads five-digit numbers correctly. The ISS is the control object in our audit.</p>';
+    return `<div class="views">${views.map((lib) => `<div><div class="view__lib">${esc(lib.display_name)}</div>
+      ${lib.versions.map((v) => `<div class="view__row"><span class="mono">${esc(v.version)}</span><span>${viewLine(v, catnr, a5)}</span></div>`).join("")}</div>`).join("")}</div>
+      <p class="note">Measured on #${esc(auditTarget ? auditTarget.catalog_number : SIX)}; every six-digit object is encoded the same way.</p>`;
+  }
+  function ommHtml(o) {
+    const rows = [["OBJECT_NAME", JSON.stringify(o.name)], ["OBJECT_ID", JSON.stringify(o.objectId || "")],
+      ["EPOCH", JSON.stringify(String(o.epoch || "").replace("+00:00", ""))], ["NORAD_CAT_ID", String(o.catnr), true],
+      ["MEAN_MOTION", String(o.meanMotion)], ["ECCENTRICITY", String(o.ecc)], ["INCLINATION", String(o.inc)]];
+    return `{\n${rows.map(([k, v, hot]) => `  <span class="code-key">"${k}"</span>: <span class="${hot ? "code-hot" : v.startsWith('"') ? "code-str" : "code-num"}">${esc(v)}</span>`).join(",\n")},\n  <span class="tk-dim">…</span>\n}`;
+  }
+
+  // Details below the headline facts: number slots, catalog facts, live position, orbit, library views, TLE and OMM.
+  function objectDetailHtml(o, { views = [], auditTarget = null, onMap = true } = {}) {
+    const six = o.catnr >= SIX;
+    const a5 = alpha5Encode(o.catnr);
+    const letterValue = a5 && six ? A5.indexOf(a5[0]) + 10 : null;
+    const numberBlock = six ? `<div class="numbox">
+        <div class="numbox__row">${slotsHtml(o.catnr, { overflow: true })}<span class="slots-label">six digits, five slots</span></div>
+        ${a5 ? `<div class="numbox__row">${slotsHtml(a5, { letter: true })}<span class="slots-label">${term("alpha5")} form</span></div>
+          <p class="note" style="margin:0">${esc(a5[0])} = ${letterValue}, so ${letterValue} × 10,000 + ${esc(a5.slice(1))} = ${o.catnr}.</p>`
+          : '<p class="note" style="margin:0">Above the Alpha-5 range: only OMM can carry this number.</p>'}
+      </div>` : `<div class="numbox"><div class="numbox__row">${slotsHtml(String(o.catnr).padStart(5, "0"))}<span class="slots-label">fits the five-character slot</span></div></div>`;
+
+    let orbit = "", code = "";
+    if (onMap) {
+      const perigee = o.perigee ?? o.a * (1 - o.e) - RE;
+      const apogee = o.apogee ?? o.a * (1 + o.e) - RE;
+      const periodMin = o.period ?? (2 * Math.PI / o.n) / 60;
+      orbit = `<div class="detail__section"><p class="eyebrow">Right now</p>
+          <dl class="kv"><dt>Altitude</dt><dd data-live="alt">—</dd><dt>Over</dt><dd data-live="latlon">—</dd><dt>Speed</dt><dd data-live="speed">—</dd></dl></div>
+        <div class="detail__section"><p class="eyebrow">Orbit</p>
+          <dl class="kv">
+            <dt>Type</dt><dd>${esc(orbitClass(o))}</dd>
+            <dt>Perigee – apogee</dt><dd>${num(perigee)} – ${num(apogee)} km</dd>
+            <dt>Inclination</dt><dd>${num(o.inc, 1)}°</dd>
+            <dt>Period</dt><dd>${num(periodMin, 1)} min</dd>
+            <dt>Orbit data (${term("epoch")})</dt><dd>${esc(utc(o.epoch))}</dd>
+          </dl></div>`;
+      const tle = objectTle(o);
+      if (tle) {
+        code = `<div class="detail__section"><p class="eyebrow">The same orbit, two formats</p>
+          <pre class="codebox"><span class="codebox__label">${six ? "TLE, Alpha-5 form (Space-Track)" : "TLE"}</span>${tleHtml(tle[0])}\n${tleHtml(tle[1])}</pre>
+          <pre class="codebox"><span class="codebox__label">OMM (JSON, CelesTrak)</span>${ommHtml(o)}</pre>
+          ${six ? '<p class="note" style="margin:0">CelesTrak doesn\'t publish this object as TLE at all. Rebuilt here from its OMM data.</p>' : ""}</div>`;
+      }
+    }
+    return `<div class="detail">
+      <div class="detail__section"><p class="eyebrow">${term("catalog")}</p>${numberBlock}</div>
+      <div class="detail__section"><p class="eyebrow">Catalog facts</p>
+        <dl class="kv"><dt>${term("cospar")}</dt><dd>${esc(o.objectId || "—")}</dd><dt>Owner</dt><dd>${ownerHtml(o.owner)}</dd>
+          <dt>Type</dt><dd>${esc(o.type || "—")}</dd><dt>Launched</dt><dd>${esc(o.launch || "—")}</dd></dl></div>
+      ${orbit}
+      ${onMap ? "" : '<p class="note">Not in CelesTrak\'s active-satellite list, so it isn\'t on the globe (debris and rocket bodies usually aren\'t).</p>'}
+      <div class="detail__section"><p class="eyebrow">How each library reads it</p>${viewsBlock(views, auditTarget, six, o.catnr, a5)}</div>
+      ${code}
+    </div>`;
+  }
+
+  // =====================================================================
+  // The globe
+  // =====================================================================
+  function countUp(el, target, format = (v) => num(v)) {
+    if (REDUCED_MOTION || !Number.isFinite(target)) { el.textContent = format(target); return; }
+    const start = performance.now(), duration = 1300;
+    const step = (now) => {
+      const k = clamp((now - start) / duration, 0, 1);
+      el.textContent = format(Math.round(target * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  // A search box with a dropdown of matches, used in the hero and in the satellite panel.
+  function makeFinder(input, results, { search, onPick, onMiss }) {
+    let hits = [], active = -1;
+    const render = () => {
+      const q = input.value.trim();
+      if (!q) { results.hidden = true; return; }
+      hits = search(q);
+      active = -1;
+      results.innerHTML = hits.length
+        ? hits.map((o, i) => `<li role="option"><button type="button" data-i="${i}"><span class="dot ${o.six ? "dot--six" : "dot--five"}"></span><span class="name">${esc(displayName(o.name))}</span><span class="num">${o.catnr}</span></button></li>`).join("")
+        : `<li class="empty">No active satellite matches “${esc(q)}”.</li>`;
+      results.hidden = false;
+      $$("[data-i]", results).forEach((b) => b.addEventListener("mousedown", (e) => { e.preventDefault(); pick(Number(b.dataset.i)); }));
+    };
+    const pick = (i) => { const o = hits[i]; if (!o) return; results.hidden = true; input.value = ""; onPick(o); };
+    input.addEventListener("input", render);
+    input.addEventListener("blur", () => setTimeout(() => { results.hidden = true; }, 120));
+    input.addEventListener("keydown", (e) => {
+      if (results.hidden || !hits.length) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        active = (active + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length;
+        $$("[data-i]", results).forEach((b, i) => b.setAttribute("aria-selected", String(i === active)));
+      } else if (e.key === "Escape") { results.hidden = true; }
+    });
+    return {
+      submit() {
+        const q = input.value.trim();
+        if (!q) return;
+        hits = search(q);
+        if (active >= 0 && hits[active]) { pick(active); return; }
+        const exact = /^\d+$/.test(q) ? hits.find((o) => o.catnr === Number(q)) : null;
+        if (exact) { hits = [exact]; pick(0); }
+        else if (hits.length) pick(0);
+        else onMiss(q);
+      },
+    };
+  }
+
+  const Sky = (() => {
+    const TWO_PI = Math.PI * 2;
     const canvas = $("#sky-canvas");
     const ctx = canvas.getContext("2d");
     const stage = $("#sky-stage");
+    const hero = $("#top");
     const panel = $("#sky-panel");
     const tooltip = $("#sky-tooltip");
+    const SPEED = 30;           // simulated seconds per real second
+    const LABELLED = new Map([[SIX, "100000"], [25544, "25544 · ISS"]]);
 
     let W = 0, H = 0, DPR = 1;
-    let objs = [];
-    let byNumber = new Map();
-    let pos = new Float64Array(0);      // current ECI positions, 3 per object
-    let scr = new Float32Array(0);      // screen x, y, depth, 3 per object
-    let onScreen = new Uint8Array(0);   // 1 if drawn this frame (not hidden behind Earth)
-    let views = [];
-    let auditTarget = null;
-    let counts = {};
-    let view = { ...VIEW_DEFAULT, targetRadius: VIEW_DEFAULT.radius };
-    let fly = null;
-    let mode = "all";
-    let playing = !REDUCED_MOTION;
-    let speed = 60;
-    let simTime = Date.now();
-    let lastFrame = 0;
-    let selected = -1, hovered = -1;
-    let active = false, ready = false, rafId = 0;
-    let lastPanelUpdate = 0, lastClockUpdate = 0;
-    let pointers = new Map();
-    let drag = null;
-    let pinchStart = null;
+    let objs = [], byNumber = new Map();
+    let pos = new Float64Array(0), scr = new Float32Array(0), onScreen = new Uint8Array(0);
+    let views = [], auditTarget = null, counts = {};
+    const view = { yaw: -0.6, pitch: 0.32, zoom: 1, targetZoom: 1 };
+    let layoutT = 0, layoutTarget = 0;   // 0 = hero composition, 1 = exploring a selected satellite
+    let fly = null, mode = "all", playing = !REDUCED_MOTION, simTime = Date.now(), lastFrame = 0;
+    let selected = -1, hovered = -1, active = false, ready = false, rafId = 0;
+    let lastPanelUpdate = 0;
+    const pointers = new Map();
+    let drag = null, pinchStart = null;
     let readyResolve;
     const readyPromise = new Promise((r) => { readyResolve = r; });
 
-    // ---------- orbital mechanics (two-body; good enough to animate, not to point an antenna) ----------
+    // ---------- orbital mechanics (two-body: good enough to animate, not to point an antenna) ----------
     function prepare(row, fields) {
-      const f = (name) => row[fields[name]];
-      const n = Number(f("mean_motion")) * TWO_PI / 86400;   // rad/s
+      const f = (name) => (fields[name] === undefined ? undefined : row[fields[name]]);
+      const numOr = (name, d) => { const v = Number(f(name)); return Number.isFinite(v) ? v : d; };
+      const n = Number(f("mean_motion")) * TWO_PI / 86400;
       const e = Number(f("eccentricity"));
       const a = Math.cbrt(MU / (n * n));
       const i = Number(f("inclination")) * DEG, raan = Number(f("ra_of_asc_node")) * DEG, w = Number(f("arg_of_pericenter")) * DEG;
       const cO = Math.cos(raan), sO = Math.sin(raan), cw = Math.cos(w), sw = Math.sin(w), ci = Math.cos(i), si = Math.sin(i);
       const catnr = Number(f("catalog_number"));
+      const epochMs = f("epoch") !== undefined ? Date.parse(f("epoch")) : Number(f("epoch_s")) * 1000;
       return {
-        catnr, name: f("name") || `#${catnr}`, objectId: f("object_id"), alpha5: f("alpha5"), type: f("type"),
-        owner: f("owner"), launch: f("launch_date"), epoch: f("epoch"), epochMs: Date.parse(f("epoch")),
+        catnr, name: f("name") || `#${catnr}`, objectId: f("object_id"), type: f("type"),
+        owner: f("owner"), launch: f("launch_date"), epochMs, epoch: new Date(epochMs).toISOString().replace(".000Z", "+00:00"),
         inc: Number(f("inclination")), ecc: e, meanMotion: Number(f("mean_motion")),
-        apogee: f("apogee_km"), perigee: f("perigee_km"), period: f("period_min"),
+        raanDeg: Number(f("ra_of_asc_node")), argpDeg: Number(f("arg_of_pericenter")), maDeg: Number(f("mean_anomaly")),
+        full: fields.bstar !== undefined,
+        bstar: numOr("bstar", 0), mmDot: numOr("mean_motion_dot", 0), mmDdot: numOr("mean_motion_ddot", 0),
+        elset: numOr("element_set_no", 999), rev: numOr("rev_at_epoch", 0),
+        apogee: f("apogee_km") ?? null, perigee: f("perigee_km") ?? null, period: f("period_min") ?? null,
         six: catnr >= SIX, n, e, a, b: a * Math.sqrt(1 - e * e), M0: Number(f("mean_anomaly")) * DEG,
         Px: cO * cw - sO * sw * ci, Py: sO * cw + cO * sw * ci, Pz: sw * si,
         Qx: -cO * sw - sO * cw * ci, Qy: -sO * sw + cO * cw * ci, Qz: cw * si,
-        alpha: 1, search: `${String(f("name") || "").toLowerCase()} ${catnr} ${String(f("alpha5") || "").toLowerCase()}`,
+        alpha: 1, search: `${String(f("name") || "").toLowerCase()} ${catnr}`,
       };
     }
-
     function solveKepler(M, e) {
       let E = e < 0.8 ? M : Math.PI;
-      for (let k = 0; k < 10; k += 1) {
+      for (let k = 0; k < 8; k += 1) {
         const f = E - e * Math.sin(E) - M;
         E -= f / (1 - e * Math.cos(E));
-        if (Math.abs(f) < 1e-10) break;
+        if (Math.abs(f) < 1e-9) break;
       }
       return E;
     }
-
     function eci(o, t, out, off) {
       let M = (o.M0 + o.n * ((t - o.epochMs) / 1000)) % TWO_PI;
       if (M < 0) M += TWO_PI;
-      const E = solveKepler(M, o.e);
+      const E = o.e < 1e-4 ? M : solveKepler(M, o.e);
       const xp = o.a * (Math.cos(E) - o.e), yp = o.b * Math.sin(E);
       out[off] = o.Px * xp + o.Qx * yp;
       out[off + 1] = o.Py * xp + o.Qy * yp;
       out[off + 2] = o.Pz * xp + o.Qz * yp;
     }
+    const gmst = (t) => ((((280.46061837 + 360.98564736629 * (t / 86400000 + 2440587.5 - 2451545.0)) % 360) + 360) % 360) * DEG;
+    function liveState(o, t) {
+      const p = new Float64Array(3);
+      eci(o, t, p, 0);
+      const r = Math.hypot(p[0], p[1], p[2]);
+      let lon = (Math.atan2(p[1], p[0]) - gmst(t)) / DEG;
+      lon = ((lon + 540) % 360) - 180;
+      const lat = Math.atan2(p[2], Math.hypot(p[0], p[1])) / DEG;
+      return { alt: r - RE, lat, lon, speed: Math.sqrt(MU * (2 / r - 1 / o.a)) };
+    }
+    function fillLive(root, o, t) {
+      const s = liveState(o, t);
+      const set = (key, text) => { const el = root.querySelector(`[data-live="${key}"]`); if (el) el.textContent = text; };
+      set("alt", `${num(s.alt)} km`);
+      set("latlon", `${num(Math.abs(s.lat), 1)}°${s.lat >= 0 ? "N" : "S"} ${num(Math.abs(s.lon), 1)}°${s.lon >= 0 ? "E" : "W"}`);
+      set("speed", `${num(s.speed, 2)} km/s`);
+    }
 
-    const gmst = (t) => (((280.46061837 + 360.98564736629 * (t / 86400000 + 2440587.5 - 2451545.0)) % 360) + 360) % 360 * DEG;
-
-    // ---------- view transform ----------
-    let cyw = 1, syw = 0, cp = 1, sp = 0, scale = 1, cx = 0, cy = 0;
+    // ---------- layout: the whole planet beside the copy (desktop) or above it (narrow), or beside the panel ----------
+    // The copy's box is measured on resize, so the planet always fits in the space the text leaves free.
+    let heroBox = null;
+    const stacked = () => W < 900;
+    function measureHero() {
+      const navH = $("#top-nav").offsetHeight || 60;
+      if (stacked()) {
+        heroBox = { left: 0, top: navH + 12, width: W, height: Math.min(W * 0.92, 520) - 4 };
+      } else {
+        const copy = $("#hero-copy").getBoundingClientRect(), st = stage.getBoundingClientRect();
+        const left = Math.max(copy.right - st.left + 24, W * 0.4);
+        heroBox = { left, top: navH, width: Math.max(W - left - 24, 200), height: Math.max(H - navH - 72, 200) };
+      }
+    }
+    function layoutAt(t) {
+      if (!heroBox) measureHero();
+      // 1.16 × Earth's radius leaves room for the shell of low-orbit satellites around it.
+      const hR = Math.min(heroBox.width, heroBox.height) / 2 / 1.16;
+      const hx = heroBox.left + heroBox.width / 2, hy = heroBox.top + heroBox.height / 2;
+      let eR = hR, ex = hx, ey = hy;
+      if (!stacked()) {
+        const navH = heroBox.top, avail = W - (Math.min(400, W * 0.36) + 32);
+        eR = Math.min((H - navH) * 0.32, avail * 0.3); ex = avail / 2 + 8; ey = navH + (H - navH) * 0.5;
+      }
+      const k = REDUCED_MOTION ? Math.round(t) : t * t * (3 - 2 * t);
+      return { R: lerp(hR, eR, k), cx: lerp(hx, ex, k), cy: lerp(hy, ey, k) };
+    }
+    let cyw = 1, syw = 0, cp = 1, sp = 0, scale = 1, cx = 0, cy = 0, Rpx = 1;
     function updateViewTransform() {
       cyw = Math.cos(view.yaw); syw = Math.sin(view.yaw); cp = Math.cos(view.pitch); sp = Math.sin(view.pitch);
-      scale = Math.min(W, H) / 2 / view.radius;
-      cx = W / 2; cy = H / 2;
+      const L = layoutAt(layoutT);
+      Rpx = L.R * view.zoom; cx = L.cx; cy = L.cy;
+      scale = Rpx / RE;
     }
-    // Returns [screenX, screenY, depth]; depth < 0 is in front of the Earth's centre.
+    // Screen x, y and depth (negative = facing the viewer). Returns squared distance from the centre in km.
     function project(x, y, z, out, off) {
       const x1 = x * cyw - y * syw;
       const y1 = x * syw + y * cyw;
@@ -388,7 +765,7 @@ function blindspotMain() {
       out[off] = cx + x1 * scale;
       out[off + 1] = cy - z2 * scale;
       out[off + 2] = y2;
-      return x1 * x1 + z2 * z2;   // squared distance from the view axis (km^2), for occlusion
+      return x1 * x1 + z2 * z2;
     }
     const tmp3 = new Float64Array(3);
     const tmpS = new Float32Array(3);
@@ -399,132 +776,144 @@ function blindspotMain() {
       W = Math.max(rect.width, 1); H = Math.max(rect.height, 1);
       canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      measureHero();
       if (ready && !rafId) drawFrame(performance.now(), true);
     }
 
-    // ---------- drawing ----------
-    function drawEarth(g) {
-      const r = RE * scale;
-      const glow = ctx.createRadialGradient(cx, cy, r * 0.9, cx, cy, r * 1.25);
-      glow.addColorStop(0, "rgba(86,156,214,0.28)");
-      glow.addColorStop(1, "rgba(86,156,214,0)");
-      ctx.fillStyle = glow;
-      ctx.beginPath(); ctx.arc(cx, cy, r * 1.25, 0, TWO_PI); ctx.fill();
-
-      const body = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-      body.addColorStop(0, "#1d4f80");
-      body.addColorStop(0.55, "#0f2c4c");
-      body.addColorStop(1, "#071526");
-      ctx.fillStyle = body;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, TWO_PI); ctx.fill();
-
-      // Graticule, rotating with the Earth (sidereal time).
-      ctx.lineWidth = 1;
-      const line = (points, alpha) => {
-        ctx.strokeStyle = `rgba(156,220,254,${alpha})`;
-        ctx.beginPath();
-        let pen = false;
-        for (const [lat, lon] of points) {
-          const la = lat * DEG, lo = lon * DEG + g;
-          project(RE * Math.cos(la) * Math.cos(lo), RE * Math.cos(la) * Math.sin(lo), RE * Math.sin(la), tmpS, 0);
-          if (tmpS[2] < 0) { if (pen) ctx.lineTo(tmpS[0], tmpS[1]); else ctx.moveTo(tmpS[0], tmpS[1]); pen = true; }
-          else pen = false;
-        }
-        ctx.stroke();
+    // ---------- the planet: ocean, soft teal land/cloud shapes, night side and atmosphere ----------
+    const BLOBS = (() => {
+      let seed = 11;
+      const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      const out = [];
+      const add = (lat, lon, radDeg, a, cloud) => {
+        const la = lat * DEG, lo = lon * DEG;
+        out.push({ x: Math.cos(la) * Math.cos(lo), y: Math.cos(la) * Math.sin(lo), z: Math.sin(la), sinR: Math.sin(radDeg * DEG), a, cloud });
       };
-      for (let lat = -60; lat <= 60; lat += 30) {
-        line(Array.from({ length: 73 }, (_, k) => [lat, k * 5]), lat === 0 ? 0.22 : 0.09);
+      for (let c = 0; c < 12; c += 1) {
+        const lat0 = (r() * 2 - 1) * 58, lon0 = r() * 360, size = 7 + r() * 11, n = 5 + Math.floor(r() * 8);
+        for (let k = 0; k < n; k += 1) add(lat0 + (r() * 2 - 1) * size, lon0 + (r() * 2 - 1) * size * 1.5, size * (0.4 + r() * 0.6), 0.55 + r() * 0.3, false);
       }
-      for (let lon = 0; lon < 360; lon += 30) {
-        line(Array.from({ length: 37 }, (_, k) => [-90 + k * 5, lon]), 0.09);
+      for (let k = 0; k < 34; k += 1) add((r() * 2 - 1) * 72, r() * 360, 2.5 + r() * 6, 0.18 + r() * 0.2, true);
+      return out;
+    })();
+    function drawEarth(g) {
+      const R = Rpx;
+      if (cx + R < -50 || cx - R > W + 50 || cy - R > H + 50) return;
+      const glow = ctx.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.16);
+      glow.addColorStop(0, "rgba(170,160,255,0.45)");
+      glow.addColorStop(1, "rgba(170,160,255,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(cx, cy, R * 1.16, 0, TWO_PI); ctx.fill();
+
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TWO_PI); ctx.clip();
+      const ocean = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R * 1.05);
+      ocean.addColorStop(0, "#4a78d8"); ocean.addColorStop(0.45, "#2a4a9e"); ocean.addColorStop(0.85, "#18266a"); ocean.addColorStop(1, "#101848");
+      ctx.fillStyle = ocean;
+      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      const cg = Math.cos(g), sg = Math.sin(g);
+      for (const pass of [0, 1]) {
+        for (const b of BLOBS) {
+          const x = b.x * cg - b.y * sg, y = b.x * sg + b.y * cg;
+          project(x * RE, y * RE, b.z * RE, tmpS, 0);
+          const facing = -tmpS[2] / RE;
+          if (facing <= 0.02) continue;
+          const major = b.sinR * R * (pass ? 1 : 1.45);
+          const minor = major * facing;
+          const fade = clamp(facing * 2.2, 0, 1);
+          const alpha = b.a * fade * (pass ? 1 : 0.32);
+          ctx.fillStyle = b.cloud ? `rgba(220,235,255,${alpha * 0.45})` : `rgba(79,179,165,${alpha * 0.7})`;
+          ctx.beginPath();
+          ctx.ellipse(tmpS[0], tmpS[1], Math.max(minor, 0.5), Math.max(major, 0.5), Math.atan2(tmpS[1] - cy, tmpS[0] - cx), 0, TWO_PI);
+          ctx.fill();
+        }
       }
-      ctx.strokeStyle = "rgba(156,220,254,0.35)";
-      ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, TWO_PI); ctx.stroke();
+      const shade = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.45, R * 0.5, cx, cy, R * 1.2);
+      shade.addColorStop(0, "rgba(5,4,24,0)"); shade.addColorStop(1, "rgba(5,4,24,0.72)");
+      ctx.fillStyle = shade;
+      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(205,210,255,0.55)"; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TWO_PI); ctx.stroke();
     }
 
     function drawPoints(front) {
-      // Five-digit first, then six-digit on top so the subject of the story is never buried.
-      for (const wantSix of [false, true]) {
-        const color = wantSix ? COLORS.six : COLORS.five;
-        const radius = wantSix ? 1.9 : 1.5;
+      const margin = 12;
+      // five-digit: small white squares, one path
+      ctx.fillStyle = `rgba(240,238,255,${front ? 0.85 : 0.35})`;
+      ctx.beginPath();
+      for (let i = 0; i < objs.length; i += 1) {
+        const o = objs[i];
+        if (o.six || !onScreen[i] || o.alpha < 0.05 || (scr[i * 3 + 2] < 0) !== front) continue;
+        const x = scr[i * 3], y = scr[i * 3 + 1];
+        if (x < -margin || x > W + margin || y < -margin || y > H + margin) continue;
+        ctx.rect(x - 0.9, y - 0.9, 1.8, 1.8);
+      }
+      ctx.fill();
+      // six-digit: pink with a soft glow, drawn on top
+      for (const layer of [0, 1]) {
+        ctx.beginPath();
         for (let i = 0; i < objs.length; i += 1) {
           const o = objs[i];
-          if (o.six !== wantSix || !onScreen[i] || o.alpha < 0.02) continue;
-          const depth = scr[i * 3 + 2];
-          if ((depth < 0) !== front) continue;
+          if (!o.six || !onScreen[i] || o.alpha < 0.02 || (scr[i * 3 + 2] < 0) !== front) continue;
           const x = scr[i * 3], y = scr[i * 3 + 1];
-          const a = o.alpha * (front ? 1 : 0.55);
-          if (wantSix) {
-            ctx.fillStyle = `rgba(${color},${a * 0.13})`;
-            ctx.beginPath(); ctx.arc(x, y, radius * 2.1, 0, TWO_PI); ctx.fill();
-          }
-          ctx.fillStyle = `rgba(${color},${a * (wantSix ? 1 : 0.8)})`;
-          ctx.beginPath(); ctx.arc(x, y, radius, 0, TWO_PI); ctx.fill();
+          if (x < -margin || x > W + margin || y < -margin || y > H + margin) continue;
+          const r = layer ? 1.4 : 2.8;
+          ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TWO_PI);
         }
+        const a = objs.length && mode === "legacy" ? objs.find((o) => o.six)?.alpha ?? 1 : 1;
+        ctx.fillStyle = layer ? `rgba(255,95,184,${(front ? 1 : 0.45) * a})` : `rgba(255,95,184,${(front ? 0.16 : 0.06) * a})`;
+        ctx.fill();
       }
     }
-
-    function drawOrbit(i, front) {
+    function drawOrbit(i, front, style) {
       const o = objs[i];
       const periodMs = (TWO_PI / o.n) * 1000;
-      const steps = 180;
-      ctx.lineWidth = front ? 1.6 : 1;
-      ctx.strokeStyle = `rgba(${COLORS.sel},${front ? 0.85 : 0.25})`;
-      ctx.setLineDash(front ? [] : [3, 4]);
+      const steps = 200;
+      ctx.lineWidth = style === "selected" ? 1.4 : 1;
+      ctx.strokeStyle = style === "selected" ? `rgba(255,95,184,${front ? 0.9 : 0.3})` : `rgba(255,255,255,${front ? 0.4 : 0.14})`;
+      ctx.setLineDash(style === "selected" ? (front ? [] : [3, 4]) : [1.5, 4]);
       ctx.beginPath();
       let pen = false;
       for (let k = 0; k <= steps; k += 1) {
         eci(o, simTime + (k / steps) * periodMs, tmp3, 0);
         const d2 = project(tmp3[0], tmp3[1], tmp3[2], tmpS, 0);
         const hidden = tmpS[2] > 0 && d2 < RE * RE;
-        const isFront = tmpS[2] < 0;
-        if (!hidden && isFront === front) { if (pen) ctx.lineTo(tmpS[0], tmpS[1]); else ctx.moveTo(tmpS[0], tmpS[1]); pen = true; }
-        else pen = false;
+        if (!hidden && (tmpS[2] < 0) === front) { if (pen) ctx.lineTo(tmpS[0], tmpS[1]); else ctx.moveTo(tmpS[0], tmpS[1]); pen = true; } else pen = false;
       }
       ctx.stroke();
       ctx.setLineDash([]);
     }
-
     function drawMarkers(now) {
       if (hovered >= 0 && hovered !== selected && onScreen[hovered]) {
-        ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.arc(scr[hovered * 3], scr[hovered * 3 + 1], 6, 0, TWO_PI); ctx.stroke();
       }
       if (selected >= 0 && onScreen[selected]) {
-        const pulse = REDUCED_MOTION ? 0 : (Math.sin(now / 300) + 1) * 2;
+        const pulse = REDUCED_MOTION ? 0 : (Math.sin(now / 320) + 1) * 1.5;
         const x = scr[selected * 3], y = scr[selected * 3 + 1];
-        ctx.strokeStyle = `rgba(${COLORS.sel},1)`; ctx.lineWidth = 2;
+        const color = objs[selected].six ? "255,95,184" : "255,255,255";
+        ctx.strokeStyle = `rgba(${color},1)`; ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.arc(x, y, 7 + pulse, 0, TWO_PI); ctx.stroke();
-        ctx.fillStyle = `rgba(${COLORS.sel},1)`;
-        ctx.beginPath(); ctx.arc(x, y, 2.6, 0, TWO_PI); ctx.fill();
+        ctx.strokeStyle = `rgba(${color},0.45)`;
+        ctx.beginPath(); ctx.arc(x, y, 13 + pulse, 0, TWO_PI); ctx.stroke();
       }
-      // Permanent labels for the two anchors of the story.
-      ctx.font = "600 11px ui-monospace, Menlo, Consolas, monospace";
-      for (const n of LABELLED) {
+      ctx.font = "500 10.5px ui-monospace, Menlo, Consolas, monospace";
+      for (const [n, label] of LABELLED) {
         const i = byNumber.get(n);
-        if (i === undefined || !onScreen[i] || objs[i].alpha < 0.3 || i === selected) continue;
+        if (i === undefined || !onScreen[i] || objs[i].alpha < 0.3) continue;
         const x = scr[i * 3], y = scr[i * 3 + 1];
-        const label = n === 100000 ? "#100000 SARAMAGO" : "#25544 ISS";
-        ctx.strokeStyle = "rgba(212,212,212,0.4)"; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x + 16, y - 16); ctx.stroke();
-        ctx.fillStyle = `rgba(${objs[i].six ? COLORS.six : COLORS.five},${objs[i].alpha})`;
-        ctx.fillText(label, x + 19, y - 18);
+        if (x < 0 || x > W || y < 0 || y > H) continue;
+        ctx.fillStyle = objs[i].six ? "rgba(255,95,184,0.95)" : "rgba(244,241,255,0.85)";
+        ctx.fillText(label, x + 10, y - 10);
       }
     }
-
-    function targetAlpha(o) {
-      if (mode === "legacy") return o.six ? 0 : 1;
-      if (mode === "six") return o.six ? 1 : 0.07;
-      return 1;
-    }
+    const targetAlpha = (o) => (mode === "legacy" ? (o.six ? 0 : 1) : 1);
 
     function drawFrame(now, still = false) {
       const dt = lastFrame ? clamp((now - lastFrame) / 1000, 0, 0.1) : 0;
       lastFrame = now;
-      if (playing && !still) simTime += dt * 1000 * speed;
-
-      // Smooth camera motion.
+      if (playing && !still) simTime += dt * 1000 * SPEED;
       if (fly) {
         const k = clamp((now - fly.start) / fly.duration, 0, 1);
         const e = 1 - Math.pow(1 - k, 3);
@@ -532,9 +921,11 @@ function blindspotMain() {
         view.pitch = fly.fromPitch + (fly.toPitch - fly.fromPitch) * e;
         if (k >= 1) fly = null;
       }
-      view.radius += (view.targetRadius - view.radius) * (still ? 1 : clamp(dt * 8, 0, 1));
+      const ease = still ? 1 : clamp(dt * 3.2, 0, 1);
+      layoutT += (layoutTarget - layoutT) * (REDUCED_MOTION ? 1 : ease);
+      if (Math.abs(layoutTarget - layoutT) < 0.002) layoutT = layoutTarget;
+      view.zoom += (view.targetZoom - view.zoom) * (still ? 1 : clamp(dt * 8, 0, 1));
       updateViewTransform();
-
       const fade = still ? 1 : clamp(dt * 5, 0, 1);
       const R2 = RE * RE;
       for (let i = 0; i < objs.length; i += 1) {
@@ -544,66 +935,55 @@ function blindspotMain() {
         const d2 = project(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], scr, i * 3);
         onScreen[i] = scr[i * 3 + 2] > 0 && d2 < R2 ? 0 : 1;
       }
-
       ctx.clearRect(0, 0, W, H);
       const g = gmst(simTime);
-      if (selected >= 0) drawOrbit(selected, false);
+      const ref = byNumber.get(SIX);
+      if (ref !== undefined && ref !== selected && mode !== "legacy") drawOrbit(ref, false, "ref");
+      if (selected >= 0) drawOrbit(selected, false, "selected");
       drawPoints(false);
       drawEarth(g);
-      if (selected >= 0) drawOrbit(selected, true);
+      if (ref !== undefined && ref !== selected && mode !== "legacy") drawOrbit(ref, true, "ref");
+      if (selected >= 0) drawOrbit(selected, true, "selected");
       drawPoints(true);
       drawMarkers(now);
-
-      if (now - lastClockUpdate > 250) {
-        lastClockUpdate = now;
-        $("#sky-clock").textContent = `${new Date(simTime).toISOString().slice(0, 19).replace("T", " ")} UTC`;
-      }
-      if (selected >= 0 && now - lastPanelUpdate > 500) { lastPanelUpdate = now; updateLive(); }
+      if (selected >= 0 && now - lastPanelUpdate > 500) { lastPanelUpdate = now; fillLive(panel, objs[selected], simTime); }
     }
-
-    function loop(now) {
-      drawFrame(now);
-      rafId = active ? requestAnimationFrame(loop) : 0;
-    }
+    function loop(now) { drawFrame(now); rafId = active ? requestAnimationFrame(loop) : 0; }
     function startLoop() { if (!rafId && active && ready) { lastFrame = 0; rafId = requestAnimationFrame(loop); } }
+    const redraw = () => { if (!rafId && ready) drawFrame(performance.now(), true); };
 
     // ---------- picking & interaction ----------
-    function pick(x, y, radius = 11) {
+    function pick(x, y, radius = 10) {
       let best = -1, bestD = radius * radius;
       for (let i = 0; i < objs.length; i += 1) {
         if (!onScreen[i] || objs[i].alpha < 0.5) continue;
         const dx = scr[i * 3] - x, dy = scr[i * 3 + 1] - y;
-        // Slight preference for front objects and six-digit ones when dots overlap.
-        const d = dx * dx + dy * dy - (scr[i * 3 + 2] < 0 ? 4 : 0) - (objs[i].six ? 2 : 0);
+        const d = dx * dx + dy * dy - (scr[i * 3 + 2] < 0 ? 4 : 0) - (objs[i].six ? 6 : 0);
         if (d < bestD) { bestD = d; best = i; }
       }
       return best;
     }
-
     function localPoint(event) {
       const rect = canvas.getBoundingClientRect();
       return { x: event.clientX - rect.left, y: event.clientY - rect.top };
     }
-
     function showTooltip(i, p) {
       if (i < 0) { tooltip.hidden = true; return; }
       const o = objs[i];
-      tooltip.innerHTML = `${esc(o.name)} <span class="mono${o.six ? "" : " is-five"}">#${o.catnr}</span>`;
-      tooltip.style.left = `${Math.max(0, Math.min(p.x, W - 190))}px`;
+      tooltip.innerHTML = `${esc(displayName(o.name))}<span class="mono${o.six ? " pink" : ""}">#${o.catnr}</span>`;
+      tooltip.style.left = `${Math.max(0, Math.min(p.x, W - 200))}px`;
       tooltip.style.top = `${p.y}px`;
       tooltip.hidden = false;
     }
-
-    function hideHint() { $("#sky-hint").classList.add("is-hidden"); }
+    const zoomBy = (factor) => { view.targetZoom = clamp(view.targetZoom * factor, 0.5, 4); startLoop(); redraw(); };
 
     function bindInteraction() {
       canvas.addEventListener("pointerdown", (event) => {
-        try { canvas.setPointerCapture(event.pointerId); } catch (_) { /* synthetic or already-released pointer */ }
         pointers.set(event.pointerId, localPoint(event));
-        if (pointers.size === 1) drag = { ...localPoint(event), moved: false, yaw: view.yaw, pitch: view.pitch };
+        if (pointers.size === 1) drag = { ...localPoint(event), moved: false, yaw: view.yaw, pitch: view.pitch, id: event.pointerId };
         if (pointers.size === 2) {
           const [a, b] = [...pointers.values()];
-          pinchStart = { dist: Math.hypot(a.x - b.x, a.y - b.y), radius: view.targetRadius };
+          pinchStart = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: view.targetZoom };
           drag = null;
         }
       });
@@ -612,23 +992,26 @@ function blindspotMain() {
         if (pointers.has(event.pointerId)) pointers.set(event.pointerId, p);
         if (pinchStart && pointers.size === 2) {
           const [a, b] = [...pointers.values()];
-          const dist = Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1);
-          view.targetRadius = clamp(pinchStart.radius * (pinchStart.dist / dist), 7200, 60000);
+          view.targetZoom = clamp(pinchStart.zoom * (Math.hypot(a.x - b.x, a.y - b.y) / Math.max(pinchStart.dist, 1)), 0.5, 4);
           return;
         }
         if (drag) {
           const dx = p.x - drag.x, dy = p.y - drag.y;
-          if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; canvas.classList.add("is-dragging"); fly = null; hideHint(); }
+          if (!drag.moved && Math.hypot(dx, dy) > 4) {
+            drag.moved = true; canvas.classList.add("is-dragging"); fly = null;
+            try { canvas.setPointerCapture(drag.id); } catch (_) { /* pointer already released */ }
+          }
           if (drag.moved) {
-            view.yaw = drag.yaw + dx * 0.006;
-            view.pitch = clamp(drag.pitch + dy * 0.006, -1.45, 1.45);
-            if (!rafId) drawFrame(performance.now(), true);
+            view.yaw = drag.yaw + dx * 0.005;
+            view.pitch = clamp(drag.pitch + dy * 0.005, -1.3, 1.3);
+            redraw();
             tooltip.hidden = true;
           }
           return;
         }
+        if (event.pointerType === "touch") return;
         const i = pick(p.x, p.y);
-        if (i !== hovered) { hovered = i; if (!rafId) drawFrame(performance.now(), true); }
+        if (i !== hovered) { hovered = i; redraw(); }
         canvas.classList.toggle("is-hovering", i >= 0);
         showTooltip(i, p);
       });
@@ -639,732 +1022,1587 @@ function blindspotMain() {
         if (pointers.size < 2) pinchStart = null;
         canvas.classList.remove("is-dragging");
         if (wasClick) {
-          const i = pick(p.x, p.y, event.pointerType === "touch" ? 20 : 11);
-          if (i >= 0) { select(i, { flyTo: false }); hideHint(); }
+          const i = pick(p.x, p.y, event.pointerType === "touch" ? 20 : 10);
+          if (i >= 0) select(i, { flyTo: false });
         }
         drag = null;
       };
       canvas.addEventListener("pointerup", end);
-      canvas.addEventListener("pointercancel", (event) => { pointers.delete(event.pointerId); drag = null; pinchStart = null; });
+      canvas.addEventListener("pointercancel", (event) => { pointers.delete(event.pointerId); drag = null; pinchStart = null; canvas.classList.remove("is-dragging"); });
       canvas.addEventListener("pointerleave", () => { if (!drag) { hovered = -1; tooltip.hidden = true; } });
+      // Plain scrolling scrolls the page; Ctrl/⌘ + scroll (and trackpad pinch, which sets ctrlKey) zooms.
       canvas.addEventListener("wheel", (event) => {
+        if (!event.ctrlKey && !event.metaKey) return;
         event.preventDefault();
-        view.targetRadius = clamp(view.targetRadius * Math.exp(event.deltaY * 0.0012), 7200, 60000);
-        hideHint();
-        if (!rafId) drawFrame(performance.now(), true);
+        zoomBy(Math.exp(-event.deltaY * 0.0015));
       }, { passive: false });
       canvas.addEventListener("keydown", (event) => {
         const keys = { ArrowLeft: [-0.08, 0], ArrowRight: [0.08, 0], ArrowUp: [0, -0.08], ArrowDown: [0, 0.08] };
         if (keys[event.key]) {
           event.preventDefault(); fly = null;
           view.yaw += keys[event.key][0];
-          view.pitch = clamp(view.pitch + keys[event.key][1], -1.45, 1.45);
-        } else if (event.key === "+" || event.key === "=") { view.targetRadius = clamp(view.targetRadius / 1.25, 7200, 60000); }
-        else if (event.key === "-" || event.key === "_") { view.targetRadius = clamp(view.targetRadius * 1.25, 7200, 60000); }
+          view.pitch = clamp(view.pitch + keys[event.key][1], -1.3, 1.3);
+        } else if (event.key === "+" || event.key === "=") { zoomBy(1.2); }
+        else if (event.key === "-" || event.key === "_") { zoomBy(1 / 1.2); }
         else if (event.key === "Escape" && selected >= 0) { event.preventDefault(); deselect(); }
         else return;
-        if (!rafId) drawFrame(performance.now(), true);
-      });
-
-      $("#sky-zoom-in").addEventListener("click", () => { view.targetRadius = clamp(view.targetRadius / 1.35, 7200, 60000); });
-      $("#sky-zoom-out").addEventListener("click", () => { view.targetRadius = clamp(view.targetRadius * 1.35, 7200, 60000); });
-      $("#sky-reset").addEventListener("click", () => {
-        flyToAngles(VIEW_DEFAULT.yaw, VIEW_DEFAULT.pitch);
-        view.targetRadius = VIEW_DEFAULT.radius;
+        redraw();
       });
       $("#sky-play").addEventListener("click", () => setPlaying(!playing));
-      $("#sky-speed").addEventListener("change", (event) => { speed = Number(event.target.value) || 60; });
-      document.querySelectorAll("[data-view]").forEach((btn) => btn.addEventListener("click", () => setMode(btn.dataset.view)));
-      new ResizeObserver(resize).observe(stage);
+      const ro = new ResizeObserver(() => { if (active) resize(); });
+      ro.observe(stage);
+      ro.observe($("#hero-copy"));
     }
 
     function setPlaying(value) {
       playing = value;
-      $(".sky__time").classList.toggle("is-paused", !playing);
-      $("#sky-play").setAttribute("aria-label", playing ? "Pause animation" : "Play animation");
+      const btn = $("#sky-play");
+      btn.textContent = playing ? "Pause" : "Play";
+      btn.setAttribute("aria-pressed", String(!playing));
+      startLoop();
     }
-
     function setMode(next) {
       mode = next;
-      document.querySelectorAll("[data-view]").forEach((btn) => {
-        const on = btn.dataset.view === mode;
-        btn.classList.toggle("is-active", on);
-        btn.setAttribute("aria-checked", String(on));
-      });
       const note = $("#sky-legacy-note");
       if (mode === "legacy") {
-        const broken = [];
-        views.forEach((lib) => lib.versions.forEach((v) => { if (v.alpha5 !== "pass") broken.push(`${lib.display_name} ${v.version}`); }));
-        note.innerHTML = `<strong>${num(counts.six_digit_shown)} satellites just disappeared.</strong>
-          This is the sky in a tool that only reads five-digit TLE numbers${broken.length ? `, such as ${esc(broken.slice(0, 2).join(" or "))}` : ""}.
-          No error. No warning.`;
+        note.innerHTML = `<strong>${num(counts.six_digit_active)} satellites just disappeared.</strong> This is the sky in older software: they're missing from TLE files, or all labelled #0 by sgp4 ≤ 2.13. No error, no warning.`;
         note.hidden = false;
         if (selected >= 0 && objs[selected].six) deselect();
       } else {
         note.hidden = true;
       }
       renderLegend();
+      startLoop();
     }
-
     function flyToAngles(yaw, pitch) {
       let delta = (yaw - view.yaw) % TWO_PI;
       if (delta > Math.PI) delta -= TWO_PI;
       if (delta < -Math.PI) delta += TWO_PI;
-      fly = { start: performance.now(), duration: REDUCED_MOTION ? 1 : 900, fromYaw: view.yaw, toYaw: view.yaw + delta,
-              fromPitch: view.pitch, toPitch: clamp(pitch, -1.45, 1.45) };
+      fly = { start: performance.now(), duration: REDUCED_MOTION ? 1 : 1100, fromYaw: view.yaw, toYaw: view.yaw + delta,
+              fromPitch: view.pitch, toPitch: clamp(pitch, -1.3, 1.3) };
+      if (!active) { fly = null; view.yaw += delta; view.pitch = clamp(pitch, -1.3, 1.3); }
       startLoop();
     }
-
+    // Turn the planet so the object faces the viewer, and zoom out enough for high orbits.
     function flyToObject(i) {
       eci(objs[i], simTime, tmp3, 0);
       const [x, y, z] = tmp3;
-      const rho = Math.hypot(x, y);
-      flyToAngles(Math.atan2(-x, -y), Math.atan2(z, rho));
+      flyToAngles(Math.atan2(-x, -y), Math.atan2(z, Math.hypot(x, y)));
       const r = Math.hypot(x, y, z);
-      if (r * 1.3 > view.targetRadius) view.targetRadius = clamp(r * 1.35, 7200, 60000);
+      view.targetZoom = clamp(RE / r * 1.0, 0.18, 1);
     }
 
-    // ---------- side panel ----------
-    function legendCounts() {
-      const sixVisible = mode === "legacy" ? 0 : counts.six_digit_shown;
-      const fiveVisible = mode === "six" ? 0 : counts.five_digit_shown;
-      return { sixVisible, fiveVisible };
-    }
-
+    // ---------- legend and panel ----------
     function renderLegend() {
-      const { sixVisible, fiveVisible } = legendCounts();
-      $("#sky-legend").innerHTML = `
-        <div class="legend-row"><span class="legend-dot legend-dot--six"></span>Six-digit <b>${mode === "legacy" ? "hidden" : num(sixVisible)}</b></div>
-        <div class="legend-row"><span class="legend-dot legend-dot--five"></span>Five-digit sample <b>${mode === "six" ? "dimmed" : num(fiveVisible)}</b></div>
-        <div class="legend-row"><span class="legend-dot legend-dot--sel"></span>Selected</div>`;
-    }
-
-    function listButton(i, note) {
-      const o = objs[i];
-      return `<li><button type="button" data-sat="${i}"><span class="legend-dot ${o.six ? "legend-dot--six" : "legend-dot--five"}"></span>
-        <span class="name">${esc(o.name)}${note ? ` <span class="note">· ${esc(note)}</span>` : ""}</span><span class="num">${o.catnr}</span></button></li>`;
-    }
-
-    function bindListButtons(root) {
-      root.querySelectorAll("[data-sat]").forEach((btn) => btn.addEventListener("click", () => select(Number(btn.dataset.sat))));
-    }
-
-    function renderOverview() {
-      const spotlight = [];
-      if (byNumber.has(100000)) spotlight.push([byNumber.get(100000), "first six-digit"]);
-      if (byNumber.has(25544)) spotlight.push([byNumber.get(25544), "every tool sees it"]);
-      const newest = objs.map((o, i) => [o.catnr, i]).filter(([n]) => n >= SIX && n < 270000)
-        .sort((a, b) => b[0] - a[0]).slice(0, 5).map(([, i]) => [i, "newest"]);
       const pct = counts.active_total ? (counts.six_digit_active / counts.active_total) * 100 : 0;
-      panel.innerHTML = `
-        <h3 class="side-title">Find a satellite</h3>
-        <label class="visually-hidden" for="sky-search">Search by name or catalog number</label>
-        <input id="sky-search" class="search" type="search" placeholder="Name or number, e.g. STARLINK or 100000" autocomplete="off">
-        <ul class="sat-list" id="sky-results"></ul>
-        <h3 class="side-title">Start here</h3>
-        <ul class="sat-list">${spotlight.concat(newest).map(([i, note]) => listButton(i, note)).join("")}</ul>
-        <p class="side-copy"><strong class="tx-six">${num(counts.six_digit_active)}</strong> of ${num(counts.active_total)} active satellites
-          (${num(pct, 1)}%) have six-digit numbers. All of them are on the map, plus a sample of
-          <strong class="tx-five">${num(counts.five_digit_shown)}</strong> older ones for comparison.</p>
-        <button class="btn btn--ghost" type="button" id="try-legacy">See it as legacy software does →</button>`;
-      bindListButtons(panel);
-      $("#try-legacy").addEventListener("click", () => setMode("legacy"));
-      const input = $("#sky-search");
-      const results = $("#sky-results");
-      input.addEventListener("input", () => {
-        const q = input.value.trim().toLowerCase();
-        if (!q) { results.innerHTML = ""; return; }
-        const hits = [];
-        for (let i = 0; i < objs.length && hits.length < 8; i += 1) if (objs[i].search.includes(q)) hits.push(i);
-        results.innerHTML = hits.length ? hits.map((i) => listButton(i)).join("")
-          : `<li class="note" style="padding:6px 8px">No satellite on the map matches “${esc(input.value.trim())}”.</li>`;
-        bindListButtons(results);
-      });
-      input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") { const first = results.querySelector("[data-sat]"); if (first) first.click(); }
-      });
+      $("#sky-legend").innerHTML = `
+        <div class="legend-row"><span class="dot dot--five"></span>Older tools can see these <b>${num(counts.five_digit_active)}</b></div>
+        <div class="legend-row"><span class="dot dot--six"></span>Older tools can't see these <b>${mode === "legacy" ? "hidden" : num(counts.six_digit_active)}</b></div>
+        <div class="legend-row"><button class="link-btn" type="button" id="legacy-toggle">${mode === "legacy" ? "Show every satellite again" : "See the sky as older software does"}</button></div>
+        <div class="legend-note">Every satellite in CelesTrak's active list: ${num(pct, 1)}% have six-digit numbers.</div>`;
+      $("#legacy-toggle").addEventListener("click", () => setMode(mode === "legacy" ? "all" : "legacy"));
     }
 
-    function orbitClass(o) {
-      const perigee = o.a * (1 - o.e) - RE, apogee = o.a * (1 + o.e) - RE;
-      if (o.e > 0.25) return "Highly elliptical";
-      if (Math.abs(o.a - 42164) < 600 && o.e < 0.05) return "Geostationary";
-      if (apogee < 2000) return "Low Earth orbit";
-      if (perigee > 2000 && apogee < 35000) return "Medium Earth orbit";
-      return "High orbit";
-    }
-
-    function slotsHtml(text, { overflow = false, letter = false } = {}) {
-      const chars = String(text).split("");
-      if (overflow && chars.length > 5) {
-        return `<span class="slots"><span class="is-over" title="Does not fit">${chars[0]}</span></span>
-          <span class="slots">${chars.slice(1).map((c) => `<span>${c}</span>`).join("")}</span>`;
+    function search(q) {
+      const query = q.trim().toLowerCase();
+      if (!query) return [];
+      const out = [];
+      if (/^\d+$/.test(query)) {
+        const exact = byNumber.get(Number(query));
+        if (exact !== undefined) out.push(objs[exact]);
       }
-      return `<span class="slots">${chars.map((c, k) => `<span class="${letter && k === 0 && /[A-Z]/.test(c) ? "is-letter" : ""}">${c}</span>`).join("")}</span>`;
+      for (let i = 0; i < objs.length && out.length < 8; i += 1) {
+        if (objs[i].search.includes(query) && !out.includes(objs[i])) out.push(objs[i]);
+      }
+      return out;
+    }
+    function missMessage(q) {
+      return /^\d+$/.test(q)
+        ? `#${q} isn't one of the ${num(objs.length)} active satellites on the globe. Debris, rocket bodies and re-entered objects aren't shown.`
+        : `No active satellite matches “${q}”.`;
+    }
+    function randomSix() {
+      const six = [];
+      objs.forEach((o, i) => { if (o.six && i !== selected) six.push(i); });
+      return six[Math.floor(Math.random() * six.length)];
     }
 
-    function viewLine(v, o) {
-      const parts = [];
-      if (v.alpha5 === "pass") parts.push(`<span class="view__ok">TLE ✓ reads #${o.catnr}</span>`);
-      else if (v.alpha5 === "raw_id") parts.push(`<span class="view__warn">TLE: ID stays as text “${esc(o.alpha5 || "")}”</span>`);
-      else if (v.alpha5 === "wrong_id") parts.push(`<span class="view__bad">TLE ✗ wrong ID, no error</span>`);
-      else if (v.alpha5 === "crash") parts.push(`<span class="view__bad">TLE ✗ crashes</span>`);
-      else parts.push(`<span class="view__bad">TLE ✗ ${esc(String(v.alpha5 || "fails").replace("_", " "))}</span>`);
-      if (v.omm === "pass") parts.push(`<span class="view__ok">OMM ✓</span>`);
-      else if (v.omm === "unsupported") parts.push(`<span class="note">no OMM</span>`);
-      else if (v.omm) parts.push(`<span class="view__bad">OMM ✗</span>`);
-      return parts.join(" · ");
-    }
-
-    function renderDetail(i) {
+    function renderPanel(i) {
       const o = objs[i];
-      const perigee = o.perigee ?? o.a * (1 - o.e) - RE;
-      const apogee = o.apogee ?? o.a * (1 + o.e) - RE;
-      const periodMin = o.period ?? (TWO_PI / o.n) / 60;
-      const ageDays = (Date.now() - o.epochMs) / 86400000;
-      const letterValue = o.alpha5 ? ALPHA5.indexOf(o.alpha5[0]) + 10 : null;
-
-      const numberBlock = o.six ? `
-        <div class="numbox">
-          <div class="numbox__row">${slotsHtml(o.catnr, { overflow: true })}<span class="slots-label">six digits, five slots</span></div>
-          ${o.alpha5 ? `<div class="numbox__row">${slotsHtml(o.alpha5, { letter: true })}<span class="slots-label">Alpha-5 encoding</span></div>
-          <p class="note" style="margin:0">${esc(o.alpha5[0])} = ${letterValue} → ${letterValue} × 10,000 + ${esc(o.alpha5.slice(1))} = ${o.catnr}.
-            Tools must know this rule to read it.</p>` : `<p class="note" style="margin:0">Above the Alpha-5 range: only OMM can carry this number.</p>`}
-        </div>` : `
-        <div class="numbox">
-          <div class="numbox__row">${slotsHtml(String(o.catnr).padStart(5, "0"))}<span class="slots-label">fits the five-character slot</span></div>
-        </div>`;
-
-      let viewsBlock;
-      if (!views.length) {
-        viewsBlock = `<p class="note">${LIVE ? "Run the library audit to see how each tool handles this." : "No audit results in this snapshot."}</p>`;
-      } else if (!o.six) {
-        viewsBlock = `<p class="note">Every audited library version reads five-digit numbers correctly. The ISS is the control object in our audit.</p>`;
-      } else {
-        viewsBlock = `<div class="views">${views.map((lib) => `<div><div class="view__lib">${esc(lib.display_name)}</div>
-          <div class="view__rows">${lib.versions.map((v) => `<div class="view__row"><span class="mono">${esc(v.version)}</span><span>${viewLine(v, o)}</span></div>`).join("")}</div></div>`).join("")}</div>
-          <p class="note">Measured on #${esc(auditTarget ? auditTarget.catalog_number : 100000)}; every six-digit object is encoded the same way.</p>`;
-      }
-
       panel.innerHTML = `
-        <div class="detail__head">
-          <h3 class="detail__name">${esc(o.name)}</h3>
-          <button class="icon-btn" type="button" id="sky-close" aria-label="Close details">×</button>
+        <div class="sat-panel__head"><p class="eyebrow">Selected satellite</p><button class="icon-btn" type="button" id="sky-close" aria-label="Close and return to the overview">×</button></div>
+        <h2 class="sat-panel__name">${esc(displayName(o.name))}</h2>
+        <p class="sat-panel__desc">${describe(o)}</p>
+        ${formatsHtml(o)}
+        <div class="sat-panel__links">
+          <button class="link-btn" type="button" id="sky-another">Pick another one →</button>
+          ${LIVE ? '<button class="link-btn" type="button" data-act="pass">Check its next pass →</button>' : ""}
         </div>
-        <div class="detail__pills">
-          ${o.six ? pill("six-digit · invisible to TLE-only tools", "amber") : pill("five-digit · every tool sees it", "blue")}
-          ${o.type ? pill(o.type, "neutral") : ""}
-        </div>
-        <div><h4 class="side-title">Catalog number</h4>${numberBlock}</div>
-        <div class="detail__section"><h4 class="side-title">Right now <span class="note" style="text-transform:none;letter-spacing:0">(simulated clock)</span></h4>
-          <dl class="kv">
-            <dt>Altitude</dt><dd id="live-alt">—</dd>
-            <dt>Over</dt><dd id="live-latlon">—</dd>
-            <dt>Speed</dt><dd id="live-speed">—</dd>
-          </dl></div>
-        <div class="detail__section"><h4 class="side-title">Facts</h4>
-          <dl class="kv">
-            <dt>Catalog number</dt><dd>${o.catnr}</dd>
-            <dt>International ID</dt><dd>${esc(o.objectId || "—")}</dd>
-            <dt>Owner</dt><dd>${esc(o.owner || "—")}</dd>
-            <dt>Launched</dt><dd>${esc(o.launch || "—")}</dd>
-            <dt>Orbit</dt><dd>${esc(orbitClass(o))}</dd>
-            <dt>Perigee – apogee</dt><dd>${num(perigee)} – ${num(apogee)} km</dd>
-            <dt>Inclination</dt><dd>${num(o.inc, 1)}°</dd>
-            <dt>Period</dt><dd>${num(periodMin, 1)} min</dd>
-            <dt>Orbit data from</dt><dd>${esc(utc(o.epoch))}</dd>
-            <dt>Data age</dt><dd>${num(ageDays, 1)} days</dd>
-          </dl></div>
-        <div class="detail__section"><h4 class="side-title">How software sees it</h4>${viewsBlock}</div>
-        <div class="detail__actions">
-          ${LIVE ? '<button class="btn btn--primary" type="button" id="sky-pass">Next pass over my station</button>' : ""}
-          <button class="btn" type="button" id="sky-center">Center on map</button>
-          <button class="btn btn--ghost" type="button" id="sky-back">All satellites</button>
-        </div>`;
+        <form class="sat-panel__find" id="panel-find" role="search" autocomplete="off">
+          <div class="finder__field">
+            <label class="visually-hidden" for="panel-search">Find another satellite</label>
+            <input class="finder__input" id="panel-search" type="search" placeholder="Find another: number or name">
+            <ul class="finder__results" id="panel-results" role="listbox" hidden></ul>
+          </div>
+          <button class="btn btn--small" type="submit">Find</button>
+        </form>
+        <p class="finder__msg" id="panel-msg" role="status"></p>
+        <details class="more"><summary>Position, orbit and how each library reads it</summary>
+          ${objectDetailHtml(o, { views, auditTarget })}
+        </details>`;
       $("#sky-close").addEventListener("click", deselect);
-      $("#sky-back").addEventListener("click", deselect);
-      $("#sky-center").addEventListener("click", () => flyToObject(i));
-      if (LIVE) $("#sky-pass").addEventListener("click", () => openPassFor(o.catnr));
-      updateLive();
+      $("#sky-another").addEventListener("click", () => select(randomSix()));
+      const pass = panel.querySelector('[data-act="pass"]');
+      if (pass) pass.addEventListener("click", () => Dish.openFor(o.catnr));
+      const finder = makeFinder($("#panel-search"), $("#panel-results"), {
+        search, onPick: (hit) => select(byNumber.get(hit.catnr)), onMiss: (q) => { $("#panel-msg").textContent = missMessage(q); },
+      });
+      $("#panel-find").addEventListener("submit", (e) => { e.preventDefault(); $("#panel-msg").textContent = ""; finder.submit(); });
+      fillLive(panel, o, simTime);
     }
-
-    function updateLive() {
-      if (selected < 0) return;
-      const altEl = $("#live-alt");
-      if (!altEl) return;
-      const o = objs[selected];
-      eci(o, simTime, tmp3, 0);
-      const r = Math.hypot(tmp3[0], tmp3[1], tmp3[2]);
-      let lon = (Math.atan2(tmp3[1], tmp3[0]) - gmst(simTime)) / DEG;
-      lon = ((lon + 540) % 360) - 180;
-      const lat = Math.atan2(tmp3[2], Math.hypot(tmp3[0], tmp3[1])) / DEG;
-      const speedKms = Math.sqrt(MU * (2 / r - 1 / o.a));
-      altEl.textContent = `${num(r - RE)} km`;
-      $("#live-latlon").textContent = `${num(Math.abs(lat), 1)}°${lat >= 0 ? "N" : "S"} ${num(Math.abs(lon), 1)}°${lon >= 0 ? "E" : "W"}`;
-      $("#live-speed").textContent = `${num(speedKms, 2)} km/s`;
-    }
-
     function select(i, { flyTo = true } = {}) {
-      if (i < 0 || i >= objs.length) return;
+      if (i === undefined || i < 0 || i >= objs.length) return;
       if (mode === "legacy" && objs[i].six) setMode("all");
       selected = i;
-      renderDetail(i);
+      layoutTarget = 1;
+      hero.classList.add("is-exploring");
+      panel.hidden = false;
+      renderPanel(i);
       if (flyTo) flyToObject(i);
+      else view.targetZoom = Math.min(view.targetZoom, 1);
       startLoop();
-      if (!rafId) drawFrame(performance.now(), true);
-      if (window.matchMedia("(max-width: 1100px)").matches) panel.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
+      redraw();
     }
-
     function deselect() {
       selected = -1;
-      renderOverview();
-      if (!rafId) drawFrame(performance.now(), true);
+      layoutTarget = 0;
+      view.targetZoom = 1;
+      hero.classList.remove("is-exploring");
+      panel.hidden = true;
+      startLoop();
+      redraw();
+      canvas.focus({ preventScroll: true });
     }
 
-    // ---------- lifecycle ----------
     function load(sky) {
-      const fields = Object.fromEntries((sky.fields || []).map((name, k) => [name, k]));
-      objs = (sky.objects || []).map((row) => prepare(row, fields)).filter((o) => Number.isFinite(o.a) && Number.isFinite(o.epochMs));
+      const toObjs = (rows, fieldList) => {
+        const fields = Object.fromEntries((fieldList || []).map((name, k) => [name, k]));
+        return (rows || []).map((row) => prepare(row, fields));
+      };
+      objs = toObjs(sky.objects, sky.fields).concat(toObjs(sky.objects_compact, sky.compact_fields))
+        .filter((o) => Number.isFinite(o.a) && Number.isFinite(o.epochMs));
+      objs.sort((a, b) => a.catnr - b.catnr);
       byNumber = new Map(objs.map((o, i) => [o.catnr, i]));
       pos = new Float64Array(objs.length * 3);
       scr = new Float32Array(objs.length * 3);
       onScreen = new Uint8Array(objs.length);
       views = sky.library_views || [];
       auditTarget = sky.audit_target || null;
-      counts = { ...sky.counts, six_digit_shown: objs.filter((o) => o.six).length, five_digit_shown: objs.filter((o) => !o.six).length };
+      counts = { ...sky.counts };
       ready = true;
       $("#sky-loading").classList.add("is-done");
-      $("#status-sky").textContent = `${num(objs.length)} on map · ${num(counts.six_digit_shown)} six-digit`;
       renderLegend();
-      renderOverview();
       resize();
       setPlaying(playing);
-      startLoop();
+      const hint = $("#sky-hint");
+      if (REDUCED_MOTION) hint.querySelector("button").textContent = "Play";
       readyResolve(true);
     }
-
     async function init() {
       bindInteraction();
+      const finder = makeFinder($("#sky-search"), $("#sky-results"), {
+        search: (q) => (ready ? search(q) : []),
+        onPick: (o) => select(byNumber.get(o.catnr)),
+        onMiss: (q) => { $("#finder-msg").textContent = missMessage(q); },
+      });
+      $("#finder").addEventListener("submit", (e) => { e.preventDefault(); $("#finder-msg").textContent = ""; if (ready) finder.submit(); });
+      $("#sky-random").addEventListener("click", () => { if (ready) select(randomSix()); });
       try {
         load(await getData("sky"));
       } catch (err) {
         $("#sky-loading").classList.add("is-done");
-        const message = err.status === 404
-          ? `<div class="state"><h3>No sky map yet</h3><p>${esc(err.message)}</p>${LIVE ? "<p><code>python -m blindspot census</code></p>" : ""}</div>`
-          : `<div class="state state--error"><h3>Could not load the sky map</h3><p>${esc(err.message)}</p></div>`;
-        panel.innerHTML = message;
+        $("#finder-msg").textContent = err.status === 404
+          ? (LIVE ? "No satellite data yet: re-download the catalog in the evidence section." : "The globe isn't included in this snapshot.")
+          : `Couldn't load the globe: ${err.message}`;
         readyResolve(false);
       }
     }
-
     function setActive(on) {
+      if (on === active) return;
       active = on;
-      if (on) { resize(); startLoop(); }
+      if (on) { resize(); startLoop(); } else { tooltip.hidden = true; }
     }
-
     function selectByNumber(n) {
       const i = byNumber.get(Number(n));
       if (i === undefined) return false;
       select(i);
       return true;
     }
+    return {
+      init, setActive, selectByNumber, ready: readyPromise, fillLive,
+      get: (n) => { const i = byNumber.get(Number(n)); return i === undefined ? null : objs[i]; },
+      context: () => ({ views, auditTarget, counts }),
+    };
+  })();
 
-    return { init, setActive, selectByNumber, has: (n) => byNumber.has(Number(n)), ready: readyPromise };
+  // Object details as a side panel (desktop) or bottom sheet (phones), opened from tables.
+  const Drawer = (() => {
+    const root = $("#drawer"), body = $("#drawer-body");
+    let timer = 0, returnFocus = null;
+    function close() {
+      root.hidden = true; clearInterval(timer);
+      if (returnFocus && returnFocus.focus) returnFocus.focus({ preventScroll: true });
+    }
+    async function open(catnr, row) {
+      returnFocus = document.activeElement;
+      await Sky.ready;
+      const o = Sky.get(catnr);
+      const { views, auditTarget } = Sky.context();
+      const item = o || { catnr, name: row ? row.name : `#${catnr}`, objectId: row && row.object_id, type: row && row.type,
+                         owner: row && row.owner, launch: row && row.launch_date };
+      $("#drawer-title").textContent = `Satellite #${catnr}`;
+      body.innerHTML = `<h2 class="sat-panel__name">${esc(displayName(item.name))}</h2>
+        <p class="sat-panel__desc">${describe(item)}</p>${formatsHtml(item)}
+        <div class="detail__actions">
+          ${o ? '<button class="btn btn--light btn--small" type="button" data-act="map">Show on the globe</button>' : ""}
+          ${LIVE && o ? '<button class="btn btn--small" type="button" data-act="pass">Check its next pass</button>' : ""}
+        </div>
+        <div class="more">${objectDetailHtml(item, { views, auditTarget, onMap: !!o })}</div>`;
+      root.hidden = false;
+      $("#drawer-close").focus();
+      clearInterval(timer);
+      if (o) {
+        Sky.fillLive(body, o, Date.now());
+        timer = setInterval(() => Sky.fillLive(body, o, Date.now()), 1000);
+        body.querySelector('[data-act="map"]').addEventListener("click", () => {
+          close();
+          Router.go("top");
+          Sky.selectByNumber(catnr);
+        });
+        const pass = body.querySelector('[data-act="pass"]');
+        if (pass) pass.addEventListener("click", () => { close(); Dish.openFor(catnr); });
+      }
+    }
+    function init() {
+      $("#drawer-close").addEventListener("click", close);
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !root.hidden) close(); });
+    }
+    return { init, open };
   })();
 
   // =====================================================================
-  // Counter
+  // The evidence
   // =====================================================================
-  function dailyHistory(history) {
-    const byDay = new Map();
-    (history || []).forEach((h) => { if (h && h.at) byDay.set(dateOnly(h.at), h); });
-    return [...byDay.values()];
+  const versionKey = (v) => String(v).split(/[.\-+]/).map((p) => (/^\d+$/.test(p) ? Number(p) : 0));
+  function cmpVersion(a, b) {
+    const x = versionKey(a), y = versionKey(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i += 1) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+    return 0;
+  }
+  const VERDICT = { sees: ["Works", "good"], partial: ["Partly", "partial"], blind: ["Silently wrong", "bad"], harness_error: ["Harness error", "neutral"] };
+  const CHECK = { pass: ["pass", "good"], raw_id: ["raw ID", "partial"], wrong_id: ["wrong ID", "bad"], bad_orbit: ["bad orbit", "bad"],
+                  crash: ["crash", "error"], unsupported: ["unsupported", "neutral"], not_tested: ["not tested", "neutral"] };
+  const checkPill = (value) => pill(...(CHECK[value] || [value, "neutral"]));
+  // Short, plain status for each scorecard state, and the colour it carries.
+  const STATUS_LABEL = {
+    fixed_before_headline: ["Latest release fixed before the headline", "good"], fixed_after_headline: ["Fixed after the headline", "good"],
+    fixed: ["Fixed", "good"], partial: ["Partly fixed", "partial"], fix_pending: ["Fix waiting for review", "partial"],
+    fix_merged: ["Fix merged, not released", "partial"], fix_released: ["Fix released, not yet tested", "partial"],
+    not_started: ["Not started", "bad"], unknown: ["Not audited", "none"],
+  };
+  const okRuns = () => ((DATA.audit && DATA.audit.runs) || []).filter((r) => r.status === "ok");
+  const runsOf = (lib) => okRuns().filter((r) => r.library === lib).sort((a, b) => cmpVersion(a.version, b.version));
+  const scoreOf = (lib) => ((DATA.scorecard && DATA.scorecard.libraries) || []).find((l) => l.library === lib);
+
+  function renderStats() {
+    const c = DATA.census;
+    $("#months-later").textContent = monthsLater();
+    const el = $("#stats");
+    if (!c) { missing(el, "catalog count", "python -m blindspot census"); return; }
+    const satcat = (c.data_sources || {}).satcat;
+    dataChip($("#chip-evidence"), { label: "CelesTrak data", iso: satcat ? satcat.fetched_at : c.generated_at, stale: !!(satcat && satcat.stale), href: "https://celestrak.org/satcat/", hrefText: "source" });
+    const ratio = c.blind_in_orbit ? Math.round(c.tracked_in_orbit / c.blind_in_orbit) : null;
+    const rec = c.active_reconciliation;
+    let recText = "";
+    if (rec) {
+      const others = Object.entries(rec.active_by_type).filter(([t]) => t !== "Payload").map(([t, n]) => `${num(n)} as a ${t.toLowerCase()}`);
+      recText = ` The catalog types ${num(rec.active_by_type.Payload || 0)} of those ${num(rec.active_six_digit)} as payloads${others.length ? ` and ${list(others)}` : ""}.`
+        + (rec.active_payloads_docked ? ` ${plural(rec.active_payloads_docked, "payload is", "payloads are")} docked to a space station, so ${rec.active_payloads_docked === 1 ? "it doesn't" : "they don't"} count as separate objects in orbit; that's why the census counts ${num(rec.census_payloads)} six-digit payloads${rec.census_payloads_not_in_active_list ? `, including ${plural(rec.census_payloads_not_in_active_list, "that isn't", "that aren't")} in the active list` : ""}.` : "");
+    }
+    el.innerHTML = `<div class="stats">
+        <div class="stat"><div class="stat__value pink" id="stat-count">${num(c.blind_in_orbit)}</div><div class="stat__label">objects in orbit already have six-digit numbers (${esc(niceDate(satcat ? satcat.fetched_at : c.generated_at))})</div></div>
+        <div class="stat"><div class="stat__value">+${num(Math.round(c.assigned_per_week))}</div><div class="stat__label">new six-digit numbers every week</div></div>
+        <div class="stat"><div class="stat__value">${num(daysSinceHeadline())}</div><div class="stat__label">days since number 100,000 made the news</div></div>
+        <div class="stat"><div class="stat__value">${num(c.highest_catalog_number)}</div><div class="stat__label">highest catalog number so far</div></div>
+      </div>
+      <p class="stats-note">${ratio ? `About <strong>1 in ${num(ratio)}</strong> of the ${num(c.tracked_in_orbit)} tracked objects in orbit (${num(c.blind_share_pct, 2)}%), and every new one from now on. ` : ""}<strong>On the globe:</strong> CelesTrak's ${num(c.active_payloads_total)} active satellites, of which ${num(c.active_payloads_blind)} (${num(c.active_payloads_total ? (c.active_payloads_blind / c.active_payloads_total) * 100 : 0, 1)}%) have six-digit numbers.${recText} Source: ${link("https://celestrak.org/satcat/", "CelesTrak SATCAT")} and ${link("https://celestrak.org/NORAD/elements/", "GP data")}.</p>`;
+    const statEl = $("#stat-count");
+    if ("IntersectionObserver" in window && !REDUCED_MOTION) {
+      statEl.textContent = "0";
+      const io = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) { countUp(statEl, c.blind_in_orbit); io.disconnect(); }
+      }, { threshold: 0.5 });
+      io.observe(statEl);
+    }
   }
 
-  function sparkline(rawHistory) {
-    const history = dailyHistory(rawHistory);
-    if (history.length < 2) return "";
-    const values = history.map((h) => h.blind_in_orbit);
-    const min = Math.min(...values), max = Math.max(...values), span = max - min;
-    const y = (v) => (span === 0 ? 28 : 50 - ((v - min) / span) * 44);
-    const pts = values.map((v, i) => `${(i / (values.length - 1)) * 300},${y(v)}`).join(" ");
-    return `<div class="card"><h3>Trend (daily, from your refreshes)</h3>
-      <svg class="spark" viewBox="0 0 300 56" preserveAspectRatio="none" role="img" aria-label="Count over time">
-        <polyline points="${pts}" fill="none" stroke="#f0a35e" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
-      <p class="note">${num(values[0])} → ${num(values[values.length - 1])} across ${values.length} days
-      (${dateOnly(history[0].at)} to ${dateOnly(history[history.length - 1].at)})</p></div>`;
+  // The "Which free tools can read it?" table: one row per tool, newest tested version.
+  function toolRows() {
+    const rows = [];
+    const libs = (DATA.scorecard && DATA.scorecard.libraries) || [];
+    const libKeys = libs.length ? libs.map((l) => l.library) : [...new Set(okRuns().map((r) => r.library))];
+    libKeys.forEach((key) => {
+      const runs = runsOf(key);
+      const score = scoreOf(key);
+      const name = (score && score.display_name) || (runs[0] && runs[0].display_name) || key;
+      const manual = key === "gpredict" ? gpredictManual() : null;
+      rows.push({ key, name, runs, score, manual });
+    });
+    DATA.manual.forEach((m) => {
+      if (/gpredict/i.test(m.tool) && libKeys.includes("gpredict")) return;
+      if (rows.some((r) => r.manual === m)) return;
+      rows.push({ key: m.tool, name: m.tool, runs: [], score: null, manual: m });
+    });
+    return rows;
+  }
+  function readCell(row) {
+    const latest = row.runs[row.runs.length - 1];
+    if (latest) {
+      const r = latest.result;
+      let main;
+      if (r.alpha5 === "pass") main = st("good", "Yes");
+      else if (r.alpha5 === "raw_id") main = st("partial", "Only as text “A0000”");
+      else if (r.alpha5 === "wrong_id") main = st("bad", `Silently wrong (#${esc(r.alpha5_satnum_seen)})`);
+      else if (r.alpha5 === "crash") main = st("error", "Shows an error");
+      else main = st("none", "No");
+      const silent = row.runs.filter((x) => x.result.silent_failure).map((x) => x.version);
+      const firstPass = row.runs.find((x) => x.result.alpha5 === "pass");
+      const sub = [];
+      if (firstPass && firstPass !== row.runs[0]) sub.push(`<span class="sub-line">since ${esc(firstPass.version)}${row.score && row.score.first_passing_release_date ? ` (${esc(monthYear(row.score.first_passing_release_date))})` : ""}</span>`);
+      if (silent.length) sub.push(`<span class="sub-line pink">${esc(list(silent))}: silently wrong</span>`);
+      return main + sub.join("");
+    }
+    if (row.manual) return manualCell(row.manual.alpha5) + `<span class="sub-line">tested by hand, ${esc(row.manual.version)}</span>`;
+    return `${st("none", "Not tested yet")}<span class="sub-line">desktop app: needs a hand test</span>`;
+  }
+  function manualCell(value) {
+    return { pass: st("good", "Yes"), raw_id: st("partial", "Only as text"), wrong_id: st("bad", "Silently wrong"), bad_orbit: st("bad", "Wrong orbit"),
+             crash: st("error", "Shows an error"), unsupported: st("none", "No"), not_tested: st("none", "Not tested yet") }[value] || st("none", esc(value));
+  }
+  function ommCell(row) {
+    const latest = row.runs[row.runs.length - 1];
+    if (latest) {
+      if (latest.result.omm === "pass") {
+        const first = row.runs.find((x) => x.result.omm === "pass");
+        return st("good", "Yes") + (first && first !== row.runs[0] ? `<span class="sub-line">since ${esc(first.version)}</span>` : "");
+      }
+      return latest.result.omm === "unsupported" ? st("none", "No") : st("bad", "Wrong result");
+    }
+    if (row.manual) return manualCell(row.manual.omm);
+    return st("none", "Not tested yet");
+  }
+  function staleCell(row) {
+    const latest = row.runs[row.runs.length - 1];
+    if (latest) return latest.result.stale_warning ? st("good", "Yes") : st("bad", "No warning");
+    if (row.manual && row.manual.stale_warning !== null && row.manual.stale_warning !== undefined) return row.manual.stale_warning ? st("good", "Yes") : st("bad", "No warning");
+    return st("none", "Not tested yet");
+  }
+  function fixedCell(row) {
+    if (!row.score) return row.manual ? st("none", "Not tracked") : st("none", "Not audited");
+    const [label, kind] = STATUS_LABEL[row.score.status] || [row.score.status, "none"];
+    return st(kind, esc(label));
+  }
+  function renderTools() {
+    const el = $("#tools-table");
+    if (!DATA.audit && !DATA.scorecard) { missing(el, "audit", "python -m blindspot audit"); return; }
+    const rows = toolRows();
+    const html = rows.map((row) => {
+      const latest = row.runs[row.runs.length - 1];
+      return `<tr><td>${esc(row.name)}${latest ? `<span class="sub-line">newest tested: ${esc(latest.version)}</span>` : ""}</td>
+        <td>${readCell(row)}</td><td>${ommCell(row)}</td><td>${staleCell(row)}</td><td>${fixedCell(row)}</td></tr>`;
+    }).join("");
+    el.innerHTML = `<p class="scroll-hint">Swipe sideways to see every column →</p>
+      <div class="table-wrap"><table class="tools">
+        <thead><tr><th>Tool</th><th>Can it read the number?</th><th>Does it use the new format?</th><th>Does it warn if data is old?</th><th>Fixed yet?</th></tr></thead>
+        <tbody>${html}</tbody></table></div>
+      <div class="tools-legend">${st("good", "Works")}${st("partial", "Partly")}${st("error", "Shows an error")}${st("bad", "Silently wrong")}${st("none", "Not tested")}
+        <span class="note">Every tested version is in the full matrix below.</span></div>`;
+    watchScroll(el);
+
+    const libs = (DATA.scorecard && DATA.scorecard.libraries) || [];
+    if (libs.length) {
+      const has = (keys) => libs.filter((l) => keys.includes(l.status)).length;
+      const fixed = has(["fixed_before_headline", "fixed_after_headline", "fixed"]);
+      const partly = has(["partial"]);
+      const waiting = has(["fix_merged", "fix_pending", "fix_released"]);
+      const notStarted = has(["not_started"]);
+      const parts = [`<span class="teal">${fixed} of ${libs.length} tools fixed</span>`];
+      if (partly) parts.push(`<span class="lav">${partly} partly fixed</span>`);
+      if (waiting) parts.push(`<span class="lav">${waiting} with a fix waiting</span>`);
+      if (notStarted) parts.push(`<span class="pink">${notStarted} not started</span>`);
+      $("#tools-summary").innerHTML = `${num(daysSinceHeadline())} days later: ${list(parts)}.`;
+    }
+  }
+  // Show a fade and "swipe" hint only while a table is wider than its box.
+  // One shared listener updates every watched table; tables removed by a re-render drop out.
+  const scrollWraps = new Set();
+  function updateWrap(wrap) {
+    const wide = wrap.scrollWidth > wrap.clientWidth + 2;
+    wrap.classList.toggle("has-more", wide && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 2);
+    const hint = wrap.previousElementSibling;
+    if (hint && hint.classList.contains("scroll-hint")) hint.style.visibility = wide ? "visible" : "hidden";
+  }
+  function updateAllWraps() {
+    scrollWraps.forEach((wrap) => { if (wrap.isConnected) updateWrap(wrap); else scrollWraps.delete(wrap); });
+  }
+  window.addEventListener("resize", updateAllWraps);
+  window.addEventListener("blindspot:view", updateAllWraps);
+  function watchScroll(root) {
+    $$(".table-wrap", root).forEach((wrap) => {
+      if (!scrollWraps.has(wrap)) {
+        scrollWraps.add(wrap);
+        wrap.addEventListener("scroll", () => updateWrap(wrap), { passive: true });
+      }
+      updateWrap(wrap);
+    });
   }
 
-  function renderCensus(c) {
+  function renderAudit() {
+    const el = $("#audit-body");
+    const a = DATA.audit;
+    if (!a) { el.innerHTML = ""; return; }
+    const ok = okRuns();
+    const target = a.target || {};
+    const silent = ok.filter((r) => r.result.silent_failure).sort((x, y) => cmpVersion(x.version, y.version));
+    const fixed = silent.length ? runsOf(silent[0].library).find((r) => r.result.alpha5 === "pass") : null;
+    const fixedScore = fixed ? scoreOf(fixed.library) : null;
+    const fixedDate = fixedScore && fixedScore.first_passing_tested_version === fixed.version ? fixedScore.first_passing_release_date : null;
+    const warn = ok.filter((r) => r.result.stale_warning).length;
+
+    const callout = silent.length && fixed ? `
+      <div class="card callout">
+        <h3 class="callout__title">No error. <span>Wrong satellite.</span></h3>
+        <p class="note" style="margin:0">The same TLE for #${esc(target.catalog_number)} (${esc(displayName(target.name))}), loaded by two versions of the same library:</p>
+        <pre class="tle">${(a.target_tle || []).map(tleHtml).join("\n")}</pre>
+        <div class="compare">
+          <div class="compare__side compare__side--bad">
+            <span class="compare__lib">${esc(silent[0].display_name)} ${esc(silent.map((r) => r.version).join(" and "))}</span>
+            <span class="compare__out">satellite ${esc(JSON.stringify(silent[0].result.alpha5_satnum_seen))}</span>
+            <span class="note">No exception, no warning. Code that looks satellites up by number gets the wrong one, or nothing.</span>
+          </div>
+          <div class="compare__side compare__side--good">
+            <span class="compare__lib">${esc(fixed.display_name)} ${esc(fixed.version)}</span>
+            <span class="compare__out">satellite ${esc(target.catalog_number)}</span>
+            <span class="note">Decodes Alpha-5. Released ${esc(fixed.version)}${fixedDate ? ` (${esc(monthYear(fixedDate))})` : ""}; older versions are still installable.</span>
+          </div>
+        </div>
+        <p class="stale-line"><b>${warn} of ${ok.length}</b> tested versions warn about 30-day-old orbit data${warn === 0 ? ": none of them tell you the prediction may be kilometres off" : ""}.</p>
+      </div>` : "";
+
+    const groups = new Map();
+    (a.runs || []).forEach((run) => { if (!groups.has(run.display_name)) groups.set(run.display_name, []); groups.get(run.display_name).push(run); });
+    const rows = [...groups.entries()].map(([name, runs]) => `<tr class="group-row"><td colspan="5">${esc(name)}${runs[0].library === "skyfield" ? ' <span class="note">· reads TLEs through python-sgp4; each version tested with the sgp4 of its time</span>' : ""}</td></tr>`
+      + runs.map((run) => {
+        if (run.status !== "ok") return `<tr><td class="mono">${esc(run.version)}</td><td>${pill(run.status.replace("_", " "), "neutral")}</td><td colspan="3" class="note">${esc(run.error || "")}</td></tr>`;
+        const r = run.result;
+        const sgp4 = run.library === "skyfield" && run.versions ? run.versions.sgp4 : null;
+        return `<tr><td class="mono">${esc(run.version)}${sgp4 ? `<span class="sub-line">with sgp4 ${esc(sgp4)}</span>` : ""}</td>
+          <td>${pill(...(VERDICT[r.verdict] || [r.verdict, "neutral"]))}</td>
+          <td>${checkPill(r.alpha5)}${r.alpha5 === "wrong_id" ? `<span class="sub-line pink">reported #${esc(r.alpha5_satnum_seen)}</span>` : ""}</td>
+          <td>${checkPill(r.omm)}</td><td>${esc(r.summary)}</td></tr>`;
+      }).join("")).join("");
+
+    el.innerHTML = `${callout}
+      <details class="matrix" id="matrix">
+        <summary>All ${ok.length} tested versions, side by side</summary>
+        <p class="scroll-hint">Swipe sideways to see every column →</p>
+        <div class="table-wrap"><table><thead><tr><th>Version</th><th>Verdict</th><th>Alpha-5 TLE</th><th>OMM JSON</th><th>What it means</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <p class="matrix-notes">“Raw ID” means the orbit is right but the catalog number stays as text, such as “A0000”, so lookups by number fail. “Wrong ID” means it loaded without any error but reported a different satellite number. “Partly” means it reads the satellite from OMM but not from an Alpha-5 TLE.
+          Test object: ${esc(displayName(target.name))} #${esc(target.catalog_number)}, data from ${esc(utc(target.epoch))}; control ${esc(displayName((a.control || {}).name))} #${esc((a.control || {}).catalog_number)}. Run on Python ${esc((a.environment || {}).python)}${(a.environment || {}).node ? `, Node ${esc(a.environment.node)}` : ""}, ${esc(niceDate(a.generated_at))}.</p>
+      </details>`;
+    $("#matrix").addEventListener("toggle", () => watchScroll(el));
+  }
+
+  function evidenceLink(m) {
+    if (!m || !m.evidence_url) return "";
+    return ` <a class="evidence-link" href="${esc(m.evidence_url)}" target="_blank" rel="noopener">See the evidence →</a>`;
+  }
+  const MANUAL_OUTCOME = {
+    pass: "it read the satellite correctly", raw_id: "it kept the catalog number as text", wrong_id: "it showed a different satellite number, with no error",
+    bad_orbit: "the orbit came out wrong", crash: "it showed an error", unsupported: "it couldn't load the TLE at all", not_tested: "the result wasn't recorded",
+  };
+  function gpredictText() {
+    const m = gpredictManual();
+    if (m) return `Hand-tested Gpredict ${esc(m.version)} with SARAMAGO's TLE: ${esc(MANUAL_OUTCOME[m.alpha5] || m.alpha5)}.${m.notes ? ` ${esc(m.notes)}` : ""}${evidenceLink(m)}`;
+    return LIVE && CAN_ACT
+      ? "Not hand-tested yet. Import SARAMAGO's TLE (shown above) into Gpredict 2.7, take a screenshot, then record it with <code>python -m blindspot record-manual --tool Gpredict --version 2.7 --alpha5 &lt;result&gt; --evidence-file shot.png</code>."
+      : "Not hand-tested yet.";
+  }
+
+  function renderGoneWrong() {
+    const el = $("#gone-wrong");
+    const silent = okRuns().filter((r) => r.result.silent_failure);
+    const items = [];
+    if (silent.length) {
+      items.push(["Our audit", DATA.audit.generated_at, `${esc(list(silent.map((r) => `${r.display_name} ${r.version}`)))} load SARAMAGO's TLE without an error and report it as satellite #${esc(silent[0].result.alpha5_satnum_seen)}.`, "#matrix", "See the test"]);
+    }
+    items.push(["SatNOGS DB release notes", "2026-11-18", "The volunteer network's database had to hand out placeholder catalog numbers to tools that can't read Alpha-5, then switched from TLE to OMM.", SOURCES.satnogsDb, "Read the release notes"]);
+    items.push(["Gpredict pull request #446", "2026-11-14", "The desktop tracker many radio amateurs use couldn't parse Alpha-5 numbers. The fix was merged two weeks after its latest release.", SOURCES.gpredict446, "Read the pull request"]);
+    items.push(["Jonathan's Space Report No. 858", "2026-08-01", "“TLE format expired (sort of)”: the catalog's best-known chronicler advised readers to move to the JSON format.", SOURCES.jsr, "Read the report"]);
+    el.innerHTML = items.map(([src, date, text, href, label]) => `<article class="gone">
+        <p class="eyebrow">${esc(src)} · ${esc(niceDate(date))}</p><p>${text}</p>
+        <a href="${esc(href)}"${href.startsWith("#") ? "" : ' target="_blank" rel="noopener"'}>${esc(label)} →</a></article>`).join("");
+    balance(el, 2);
+  }
+
+  function pinTotal(pinscan) { return pinscan ? pinscan.targets.reduce((sum, t) => sum + (t.repositories_pinned_below || 0), 0) : null; }
+
+  function renderUnsolved() {
+    const ok = okRuns();
+    const silent = ok.filter((r) => r.result.silent_failure);
+    const raw = ok.filter((r) => r.result.alpha5 === "raw_id");
+    const warn = ok.filter((r) => r.result.stale_warning).length;
+    const gpredict = scoreOf("gpredict");
+    const census = DATA.census;
+    const sgpPins = DATA.pinscan && DATA.pinscan.targets.find((t) => t.library === "sgp4");
+    const items = [];
+    if (silent.length) {
+      items.push(["bad", silent.length === 1 ? "1 version" : `${silent.length} versions`, "Silent wrong answers, still installable",
+        `${esc(list(silent.map((r) => `${r.display_name} ${r.version}`)))} report six-digit satellites as #${esc(silent[0].result.alpha5_satnum_seen)} with no error. PyPI still serves them.
+         ${sgpPins ? `<strong>${num(sgpPins.repositories_pinned_below)} public projects</strong> pin python-sgp4 before ${esc(sgpPins.first_good_version)}.` : ""}`]);
+    }
+    if (raw.length) {
+      items.push(["partial", `${raw.length} of ${raw.length} versions`, "satellite.js still returns “A0000”",
+        `Every satellite.js version we tested (${esc(raw.map((r) => r.version).join(", "))}) hands back the catalog number as text. Code that looks satellites up by number misses them unless it calls the new helper.`]);
+    }
+    if (ok.length) {
+      items.push(["partial", `${warn} of ${ok.length}`, "No warning about stale data",
+        `None of the tested versions tell you the orbit data is 30 days old, when predictions can be tens of kilometres off. <a href="#dish">See what that does to an antenna →</a>`]);
+    }
+    if (gpredict && ["fix_merged", "fix_pending", "not_started"].includes(gpredict.status)) {
+      const merged = gpredict.fix_pr ? `It merged its fix (${link(gpredict.fix_pr.url, `PR #${gpredict.fix_pr.number}`)}) on ${esc(niceDate(gpredict.fix_pr.merged_at))}, but ${gpredict.fix_released_in ? `only release ${esc(gpredict.fix_released_in)} has it` : "no release includes it yet"}.` : "It has no merged fix we could find.";
+      items.push(["bad", gpredict.status === "fix_merged" ? "Unreleased" : STATUS_LABEL[gpredict.status][0], "Desktop trackers lag behind",
+        `Gpredict is used by many radio amateurs. ${merged} ${gpredictText()}`]);
+    }
+    items.push(["bad", census ? num(census.blind_in_orbit) : "All", "CelesTrak's TLE files leave them out",
+      `CelesTrak publishes six-digit objects only as ${term("omm")} (JSON, XML, CSV, KVN), never as TLE (${link(SOURCES.celestrakFormats, "their docs")}). Software that reads only those TLE files sees none of them, however up to date its parser is.`]);
+    const el = $("#unsolved-body");
+    el.innerHTML = items.map(([kind, stat, title, text]) => `
+      <article class="card unsolved__item${kind === "partial" ? " unsolved__item--partial" : ""}">
+        <div class="unsolved__stat">${stat}</div><h4>${esc(title)}</h4><p>${text}</p></article>`).join("");
+    balance(el);
+  }
+
+  function renderWhy() {
+    const pinscan = DATA.pinscan;
+    const pins = pinTotal(pinscan);
+    let pinFact;
+    if (pinscan) {
+      const small = pins < 10;
+      pinFact = `<div class="fact__n">${num(pins)}</div>
+        <p>public GitHub projects pin ${esc(list(pinscan.targets.map((t) => `${t.display_name} before ${t.first_good_version}`)))}: versions that misread or can't load six-digit satellites.</p>
+        ${small ? `<p>${pins === 0 ? "None turned up" : "Only a few turned up"} where code search can see. The risk is that those versions fail silently: they report every new satellite as #0 without an error, and private code and lock files aren't searchable.</p>` : ""}
+        <p class="src">GitHub code search, ${esc(niceDate(pinscan.generated_at))}. A lower bound: search is approximate and capped.</p>`;
+    } else {
+      pinFact = `<div class="fact__n fact__n--muted">Not measured yet</div>
+        <p>How many public projects still pin a version that misreads six-digit satellites? The pin scan counts them with GitHub code search.</p>
+        <p>What we do know: those versions fail silently, reporting every new satellite as #0 without an error.</p>
+        <p class="src">${LIVE ? "Needs a GitHub token: set GITHUB_TOKEN, then use “Scan GitHub for old pins” below." : "Not included in this snapshot."}</p>`;
+    }
+    const el = $("#why-facts");
+    el.innerHTML = `
+      <article class="card fact">
+        <div class="fact__n">18%</div>
+        <p>of 178 CubeSats in Langer's failure database were <strong>dead on arrival</strong>: they never made contact after deployment. A team's first passes are spent finding its satellite, so that's when correct tracking data matters most.</p>
+        <p class="src">${link(SOURCES.spaceReview, "The Space Review, 2016")}, on CubeSats launched up to mid-2014. Most of those failures were not caused by software.</p>
+      </article>
+      <article class="card fact">
+        <div class="fact__n">313</div>
+        <p><strong>SatNOGS volunteer ground stations</strong> were online, scheduling passes from public orbit data.</p>
+        <p class="src">${link(SOURCES.satnogsStations, "network.satnogs.org")} station API, counted 12 Dec 2026.</p>
+      </article>
+      <article class="card fact">${pinFact}</article>`;
+    balance(el);
+  }
+
+  function renderPinscan() {
+    const el = $("#pinscan-body");
+    const pinscan = DATA.pinscan;
+    if (!pinscan) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = `<h3 class="h3">Projects still pinned to old versions</h3>
+      <p class="sub__lede">${esc(pinscan.method)} Scanned ${esc(niceDate(pinscan.generated_at))}.</p>
+      <div id="pin-cards">${pinscan.targets.map((t) => `<article class="card pin-card"><h4 class="h3">${esc(t.display_name)} before ${esc(t.first_good_version)}</h4>
+        <div class="fact__n">${num(t.repositories_pinned_below)}</div>
+        <p class="note">public repositories, in ${num(t.files_scanned)} of about ${num(t.files_reported_by_github)} matching files. ${esc(t.consequence)}.</p>
+        ${t.examples.length ? `<ul class="related">${t.examples.slice(0, 6).map((ex) => `<li>${link(ex.url, ex.repo)} <span class="mono note">${esc(ex.pinned)}</span></li>`).join("")}</ul>` : ""}
+      </article>`).join("")}</div>`;
+    balance($("#pin-cards"), 2);
+  }
+
+  function renderScorecard() {
+    const el = $("#scorecard-body");
+    const s = DATA.scorecard;
+    if (!s) { missing(el, "scorecard", "python -m blindspot scorecard"); return; }
+    el.innerHTML = `<p class="score-summary">Releases and GitHub checked ${esc(niceDate(s.generated_at))}.</p><div id="score-grid">${(s.libraries || []).map((lib) => {
+      const [label, kind] = STATUS_LABEL[lib.status] || [lib.status, "none"];
+      const reach = lib.reach || {};
+      const related = (lib.related_work || []).slice(0, 5);
+      const latestOk = lib.latest_tested_verdict === "sees";
+      const latest = lib.latest_release ? `<div class="latest"><span>Latest release <span class="mono">${esc(lib.latest_release)}</span>${lib.latest_release_date ? ` · ${esc(niceDate(lib.latest_release_date))}` : ""}</span>
+        ${lib.latest_tested_version ? (latestOk ? st("good", "newest tested works") : st("partial", `newest tested: ${(VERDICT[lib.latest_tested_verdict] || [lib.latest_tested_verdict])[0].toLowerCase()}`)) : st("none", "not tested")}</div>` : "";
+      const errors = (lib.errors || []).map((e) => (typeof e === "string" ? { message: e, detail: e } : e));
+      const manual = lib.library === "gpredict" ? `<p class="note" style="margin:0">${gpredictText()}</p>` : "";
+      return `<article class="card score-card"><h4>${esc(lib.display_name)}</h4>${st(kind, esc(label))}
+        <p class="note" style="margin:0">${esc(lib.notes)}</p>
+        ${latest}${manual}
+        <dl class="kv">
+          ${lib.first_passing_tested_version ? `<dt>Reads six-digit numbers since</dt><dd>${esc(lib.first_passing_tested_version)} (tested) · ${esc(niceDate(lib.first_passing_release_date))}</dd>` : ""}
+          ${lib.first_omm_tested_version && lib.status === "partial" ? `<dt>Reads OMM since</dt><dd>${esc(lib.first_omm_tested_version)} · ${esc(niceDate(lib.first_omm_release_date))}</dd>` : ""}
+          ${lib.silent_failure_versions && lib.silent_failure_versions.length ? `<dt>Silent failures in</dt><dd>${esc(lib.silent_failure_versions.join(", "))}</dd>` : ""}
+          ${lib.raw_id_versions && lib.raw_id_versions.length ? `<dt>Raw “A0000” IDs in</dt><dd>${esc(lib.raw_id_versions.join(", "))}</dd>` : ""}
+          ${lib.inherits ? `<dt>Parses TLEs with</dt><dd>${esc(lib.inherits)}${Object.keys(lib.paired_versions || {}).length ? ` (${esc(Object.entries(lib.paired_versions).map(([v, p]) => `${v} → sgp4 ${p.sgp4}`).join(", "))})` : ""}</dd>` : ""}
+          ${lib.fix_pr ? `<dt>Fix merged</dt><dd>${link(lib.fix_pr.url, `#${lib.fix_pr.number}`)} · ${esc(niceDate(lib.fix_pr.merged_at))}</dd>
+            <dt>First release with it</dt><dd>${lib.fix_released_in ? `${esc(lib.fix_released_in)} · ${esc(niceDate(lib.fix_release_date))}` : "none yet"}</dd>` : ""}
+          <dt>Versions tested</dt><dd>${esc((lib.tested_versions || []).join(", ") || "none")}</dd>
+          <dt>Downloads last week</dt><dd>${reach.downloads_last_week !== undefined && reach.downloads_last_week !== null ? num(reach.downloads_last_week) : `unavailable <span class="note">(${esc(reach.downloads_error || "no download statistics for a desktop app")})</span>`}</dd>
+          <dt>GitHub stars</dt><dd>${reach.stars !== undefined && reach.stars !== null ? num(reach.stars) : `unavailable <span class="note">(${esc(reach.github_error || "GitHub didn't answer")})</span>`}</dd>
+        </dl>
+        <div><p class="eyebrow">Related issues and pull requests</p>
+          ${related.length ? `<ul class="related">${related.map((r) => `<li>${pill(r.state, r.state === "merged" ? "good" : r.state === "open" ? "partial" : "neutral")}
+            ${link(r.url, `${r.kind.toUpperCase()} #${r.number}`)} ${esc(r.title)}${r.match === "possible" ? ' <span class="possible">possibly related (mentions OMM)</span>' : ""}</li>`).join("")}</ul>`
+            : '<p class="note">None found about catalog numbers or Alpha-5.</p>'}
+        </div>
+        ${errors.map((e) => `<p class="warn-text" title="${esc(e.detail || "")}">${esc(e.message)}</p>`).join("")}
+        <p class="note" style="margin:0">${link(`https://github.com/${lib.repo}`, lib.repo)}</p>
+      </article>`;
+    }).join("")}</div>
+    <p class="note">“Reads since” is the earliest <em>tested</em> version that passed. Matches that only mention OMM are shown as possibly related and don't count as work on the fix.</p>`;
+    balance($("#score-grid"), 2);
+  }
+
+  function renderTimeline() {
+    const gp = gpredictManual();
+    const items = [
+      ["tl--start", "11 Jul 2026", `<strong>SARAMAGO is catalogued as #100000.</strong> Space-Track tells users to check their TLE parsers and API queries. ${link(SOURCES.amsat, "AMSAT-SM")}`],
+      ["", "July 2026", `<strong>The AMSAT News Service bulletin</strong> warns that tools assuming five digits need updating; AMSAT-SM reposts it on 20 July. ${link(SOURCES.amsat, "Source")}`],
+      ["", "1 Aug 2026", `<strong>Jonathan's Space Report No. 858:</strong> “TLE format expired (sort of)”, with advice to move to the JSON format. ${link(SOURCES.jsr, "JSR 858")}`],
+      ["", "22 Sep 2026", `<strong>gpconf</strong>, an independent parser test kit, is announced on the Libre Space forum; its author reports findings to eight libraries. ${link(SOURCES.gpconfForum, "Forum post")}`],
+      ["", "28 Sep 2026", `<strong>satellite.js</strong> merges a helper to decode Alpha-5 IDs (${link(SOURCES.satjs187, "PR #187")}). Apps have to call it; the catalog number is still returned as text.`],
+      ["", "14 Nov 2026", `<strong>Gpredict merges its Alpha-5 fix</strong> (${link(SOURCES.gpredict446, "PR #446")}), two weeks after the 2.7 release.${gp ? ` ${gpredictText()}` : ""}`],
+      ["", "18 Nov 2026", `<strong>SatNOGS DB switches to OMM</strong> and stops storing TLEs. ${link(SOURCES.satnogsDb, "Release notes")}`],
+      ["tl--now", `Today · day ${daysSinceHeadline()}`, `<strong>Still unsolved:</strong> old library versions that report the wrong satellite are still installable, satellite.js still hands back “A0000”, and no tested version warns about stale data${DATA.census ? `. ${num(DATA.census.blind_in_orbit)} objects in orbit now have six-digit numbers` : ""}.`],
+    ];
+    $("#timeline").innerHTML = items.map(([cls, date, text]) => `<li class="tl ${cls}"><div class="tl__date">${esc(date)}</div><p class="tl__text">${text}</p></li>`).join("");
+  }
+
+  const OTHERS = [
+    { name: "gpconf", sub: "Independent test kit, 2026", href: SOURCES.gpconf, featured: true,
+      covers: "A conformance corpus for parsers (21 cases: Alpha-5, six- and nine-digit IDs, OMM in four formats), a live tracker, and findings reported to eight libraries. Its site listed 38 findings, 24 fixed, on 12 Dec 2026.",
+      open: "It tests each parser in depth at one pinned version. If you maintain a parser, use gpconf; Blindspot is for the people downstream." },
+    { name: "Gpredict PR #446", sub: "Desktop tracker", href: SOURCES.gpredict446,
+      covers: "Alpha-5 parsing in a desktop app many radio amateurs use. Merged 14 Nov 2026.", open: "Not in a release when we checked, so installed copies still can't read six-digit TLEs." },
+    { name: "satellite.js PR #187", sub: "JavaScript SGP4", href: SOURCES.satjs187,
+      covers: "An alpha5ToNumber helper, shipped in 7.x.", open: "The catalog number is still returned as text by default; every app has to know to call the helper." },
+    { name: "python-sgp4 #170, #180", sub: "Python SGP4", href: "https://github.com/brandon-rhodes/python-sgp4/pulls",
+      covers: "Open pull requests on catalog-number handling in OMM, beyond the Alpha-5 support added in 2.14.", open: "Old versions (2.12, 2.13) that misread silently are still installable, and there's no stale-data warning." },
+    { name: "SatNOGS DB", sub: "Volunteer network database", href: SOURCES.satnogsDb,
+      covers: "Moved to OMM on 18 Nov 2026 and serves placeholder TLEs for tools without Alpha-5.", open: "A placeholder number isn't the catalog number, so tools and people can disagree about which satellite they mean." },
+    { name: "alpha5 (npm)", sub: "Helper package, May 2026", href: "https://www.npmjs.com/package/alpha5",
+      covers: "Encode and decode Alpha-5 designators in JavaScript.", open: "Only helps code that adopts it." },
+    { name: "CelesTrak", sub: "Data provider", href: SOURCES.celestrakFormats,
+      covers: "Publishes every object in OMM formats and documents that TLE can't carry six-digit numbers.", open: "Software still has to switch formats; nothing tells you that a tool is silently missing objects." },
+    { name: "Commercial trackers", sub: "Not examined", href: "",
+      covers: "We didn't search for or test commercial software.", open: "We can't say whether it is affected." },
+  ];
+  function renderOthers() {
+    $("#others").innerHTML = OTHERS.map((o) => `<div class="other${o.featured ? " other--featured" : ""}">
+        <div class="other__name">${o.href ? link(o.href, o.name) : esc(o.name)}<span class="note">${esc(o.sub)}</span></div>
+        <div class="other__col"><h5>What it covers</h5><p>${esc(o.covers)}</p></div>
+        <div class="other__col"><h5>What it leaves open</h5><p>${esc(o.open)}</p></div>
+      </div>`).join("")
+      + '<p class="search-note">Searches we ran: each library\'s GitHub issues and pull requests for “alpha5”, “six-digit” and “OMM”; npm for “alpha5”; the Libre Space and AMSAT forums; and web searches for “catalog number 100000 TLE” and “six-digit NORAD TLE parser”.</p>';
+  }
+
+  function renderCensusBody() {
     const el = $("#census-body");
+    const c = DATA.census;
+    if (!c) { el.innerHTML = ""; return; }
     const types = Object.entries(c.blind_by_type || {});
     const maxType = Math.max(1, ...types.map(([, n]) => n));
     const newest = c.newest_blind_objects || [];
-    el.innerHTML = `
-      <div class="hero">
+    el.innerHTML = `<h3 class="h3">The newest six-digit objects</h3>
+      <div class="grid-2" style="grid-template-columns: 1.6fr 1fr">
         <div class="card">
-          <div class="hero__number" aria-label="${num(c.blind_in_orbit)} objects">${num(c.blind_in_orbit)}</div>
-          <div class="hero__label">objects in orbit that TLE-only software cannot see</div>
-          <div class="hero__sub">${num(c.blind_share_pct, 2)}% of the ${num(c.tracked_in_orbit)} tracked objects in orbit · data from ${dateOnly(c.generated_at)}</div>
+          ${newest.length ? `<p class="scroll-hint">Swipe sideways to see every column →</p><div class="table-wrap"><table>
+            <thead><tr><th class="num">Catalog #</th><th>Name</th><th>${term("cospar")}</th><th>Type</th><th>Launched</th><th>Owner</th></tr></thead>
+            <tbody>${newest.map((o) => `<tr class="is-clickable" tabindex="0" data-obj="${esc(o.catalog_number)}"><td class="num">${esc(o.catalog_number)}</td>
+              <td>${esc(displayName(o.name))}</td><td class="mono">${esc(o.object_id)}</td><td>${esc(o.type)}</td><td>${esc(o.launch_date)}</td><td>${ownerHtml(o.owner)}</td></tr>`).join("")}
+            </tbody></table></div><p class="note">Click a row for its TLE, OMM and how each library reads it.</p>` : '<p class="note">None yet.</p>'}
         </div>
-        <div class="stats">
-          <div class="stat"><div class="stat__value">${num(c.active_payloads_blind)}</div>
-            <div class="stat__label">active payloads with six-digit numbers (of ${num(c.active_payloads_total)})</div></div>
-          <div class="stat"><div class="stat__value">+${num(c.assigned_per_week, 1)}</div>
-            <div class="stat__label">new six-digit numbers per week since the headline</div></div>
-          <div class="stat"><div class="stat__value">${esc(c.highest_catalog_number ?? "—")}</div>
-            <div class="stat__label">highest catalog number so far</div></div>
-          <div class="stat"><div class="stat__value">${num(daysSinceHeadline())}</div>
-            <div class="stat__label">days since #100000 (11 Jul 2026)</div></div>
-        </div>
-      </div>
-      <div class="grid-2">
-        <div class="card"><h3>What is invisible</h3><div class="bars">
-          ${types.length ? types.map(([label, n]) => `<div class="bar"><span>${esc(label)}</span>
-            <span class="bar__track"><span class="bar__fill" style="width:${(n / maxType) * 100}%"></span></span>
-            <span class="bar__n">${num(n)}</span></div>`).join("") : '<p class="note">No six-digit objects in orbit.</p>'}
-        </div>
-        <p class="note">Active count source: ${esc(c.active_source)}.${c.blind_analyst_range ? ` Includes ${num(c.blind_analyst_range)} analyst objects (270000+).` : ""}</p></div>
-        ${sparkline(c.history) || `<div class="card"><h3>Why it matters</h3><p class="note">The newest satellites are the
-          ones most likely to fail in their first days, and the volunteer stations that help find them often run
-          open-source tools. A tool that cannot read six-digit numbers silently drops exactly these satellites.</p></div>`}
-      </div>
-      <div class="card" style="margin-top:14px"><h3>Newest invisible objects</h3>
-        ${newest.length ? `<div class="table-wrap"><table>
-          <thead><tr><th class="num">Catalog #</th><th>Name</th><th>COSPAR ID</th><th>Type</th><th>Launched</th><th>Owner</th></tr></thead>
-          <tbody>${newest.map((o) => `<tr><td class="num">${esc(o.catalog_number)}</td>
-            <td>${Sky.has(o.catalog_number) ? `<button class="row-link" type="button" data-map="${esc(o.catalog_number)}" title="Show on the sky map">${esc(o.name)} ↗</button>` : esc(o.name)}</td>
-            <td class="mono">${esc(o.object_id)}</td><td>${esc(o.type)}</td><td>${esc(o.launch_date)}</td><td>${esc(o.owner)}</td></tr>`).join("")}
-          </tbody></table></div><p class="note">Names marked ↗ open on the sky map.</p>` : '<p class="note">None yet.</p>'}
+        <div class="card"><p class="eyebrow">What has six-digit numbers</p><div class="bars">
+          ${types.map(([label, n]) => `<div class="bar"><span>${esc(label)}</span><span class="bar__track"><span class="bar__fill" style="width:${(n / maxType) * 100}%"></span></span><span class="bar__n">${num(n)}</span></div>`).join("")}
+          </div><p class="note">Objects in orbit, from CelesTrak SATCAT.${c.blind_analyst_range ? ` Includes ${num(c.blind_analyst_range)} analyst objects (270000+).` : ""}</p></div>
       </div>`;
-    el.querySelectorAll("[data-map]").forEach((btn) => btn.addEventListener("click", () => {
-      showTab("sky");
-      Sky.selectByNumber(btn.dataset.map);
-    }));
-  }
-
-  // =====================================================================
-  // Audit
-  // =====================================================================
-  const VERDICT = { sees: ["Sees it", "good"], partial: ["Partial", "warn"], blind: ["Blind", "bad"], harness_error: ["Harness error", "neutral"] };
-  const CHECK = { pass: ["pass", "good"], raw_id: ["raw ID", "warn"], wrong_id: ["wrong ID", "bad"], bad_orbit: ["bad orbit", "bad"],
-                  crash: ["crash", "bad"], unsupported: ["unsupported", "neutral"], not_tested: ["not tested", "neutral"] };
-  const checkPill = (value) => pill(...(CHECK[value] || [value, "neutral"]));
-
-  function renderAudit(a) {
-    const el = $("#audit-body");
-    const tle = a.target_tle || [];
-    const highlight = (line) => `${esc(line.slice(0, 2))}<mark>${esc(line.slice(2, 7))}</mark>${esc(line.slice(7))}`;
-    const groups = {};
-    (a.runs || []).forEach((run) => { (groups[run.display_name] = groups[run.display_name] || []).push(run); });
-    const rows = Object.entries(groups).map(([name, runs]) => `<tr class="group-row"><td colspan="6">${esc(name)}</td></tr>` +
-      runs.map((run) => {
-        if (run.status !== "ok") {
-          return `<tr><td class="mono">${esc(run.version)}</td><td>${pill(run.status.replace("_", " "), "neutral")}</td>
-            <td colspan="4" class="note">${esc(run.error || "")}</td></tr>`;
-        }
-        const r = run.result;
-        const deps = run.versions && run.versions.sgp4 && run.library !== "sgp4" ? ` <span class="note">(sgp4 ${esc(run.versions.sgp4)})</span>` : "";
-        return `<tr><td class="mono">${esc(run.version)}${deps}</td><td>${pill(...(VERDICT[r.verdict] || [r.verdict, "neutral"]))}</td>
-          <td>${checkPill(r.alpha5)}${r.alpha5 !== "pass" && r.alpha5_satnum_seen !== null && r.alpha5_satnum_seen !== undefined ? `<div class="note">reported ID: ${esc(JSON.stringify(r.alpha5_satnum_seen))}</div>` : ""}</td>
-          <td>${checkPill(r.omm)}</td><td>${r.stale_warning ? pill("warns", "good") : pill("silent", "warn")}</td>
-          <td>${esc(r.summary)}</td></tr>`;
-      }).join("")).join("");
-
-    el.innerHTML = `
-      <div class="card"><h3>Test object</h3>
-        <p>${esc(a.target.name)} · catalog <strong class="mono tx-six">${esc(a.target.catalog_number)}</strong> · epoch ${esc(utc(a.target.epoch))}
-        · control: ${esc(a.control.name)} (${esc(a.control.catalog_number)})</p>
-        <div class="tle">${tle.map(highlight).join("\n")}</div>
-        <p class="note">Highlighted: the five-character catalog field in Alpha-5 form. Results from ${esc(utc(a.generated_at))}
-        on Python ${esc(a.environment && a.environment.python)}${a.environment && a.environment.node ? `, Node ${esc(a.environment.node)}` : ""}.</p>
-      </div>
-      <div class="card"><h3>Version matrix</h3>
-        ${rows ? `<div class="table-wrap"><table><thead><tr><th>Version</th><th>Verdict</th><th>Alpha-5 TLE</th><th>OMM JSON</th>
-          <th>30-day-old data</th><th>What it means</th></tr></thead><tbody>${rows}</tbody></table></div>`
-          : '<p class="note">No automated runs in this audit.</p>'}
-        <p class="note">"raw ID" means the orbit is right but the catalog number stays as text such as "A0000", so lookups by
-        number fail. "wrong ID" means it parsed without any error but reported a different satellite number: a silent failure.</p>
-      </div>`;
-    renderManual(a.manual || []);
-  }
-
-  function firstInvalidInput(form) {
-    let first = null;
-    form.querySelectorAll("input").forEach((input) => {
-      if (input.type !== "url" && input.required && input.value.trim() === "") input.value = "";
-      const ok = input.checkValidity();
-      input.setAttribute("aria-invalid", String(!ok));
-      if (!ok && !first) first = input;
+    watchScroll(el);
+    $$("[data-obj]", el).forEach((tr) => {
+      const open = () => Drawer.open(Number(tr.dataset.obj), newest.find((o) => String(o.catalog_number) === tr.dataset.obj));
+      tr.addEventListener("click", (e) => { if (!e.target.closest("abbr, a")) open(); });
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
     });
-    return first;
   }
 
-  function renderManual(entries) {
+  function renderManual() {
     const el = $("#manual-body");
+    const entries = DATA.manual;
+    const options = Object.keys(CHECK).map((k) => `<option value="${k}">${esc(CHECK[k][0])}</option>`).join("");
     const table = entries.length ? `<div class="table-wrap"><table><thead><tr><th>Tool</th><th>Version</th><th>Verdict</th>
-      <th>Alpha-5</th><th>OMM</th><th>Stale warning</th><th>Evidence</th>${LIVE ? "<th></th>" : ""}</tr></thead><tbody>
+      <th>Alpha-5</th><th>OMM</th><th>Stale warning</th><th>Evidence</th>${CAN_ACT ? "<th></th>" : ""}</tr></thead><tbody>
       ${entries.map((m) => `<tr><td>${esc(m.tool)}</td><td class="mono">${esc(m.version)}</td><td>${pill(...(VERDICT[m.verdict] || [m.verdict, "neutral"]))}</td>
         <td>${checkPill(m.alpha5)}</td><td>${checkPill(m.omm)}</td>
-        <td>${m.stale_warning === null ? pill("unknown", "neutral") : m.stale_warning ? pill("warns", "good") : pill("silent", "warn")}</td>
-        <td>${m.evidence_url ? `<a href="${esc(m.evidence_url)}" target="_blank" rel="noopener">link</a>` : "—"}
-          ${m.notes ? `<div class="note">${esc(m.notes)}</div>` : ""}</td>
-        ${LIVE ? `<td><button class="btn btn--small" data-del-tool="${esc(m.tool)}" data-del-version="${esc(m.version)}">Remove</button></td>` : ""}</tr>`).join("")}
-      </tbody></table></div>` : '<p class="note">No hand-tested tools recorded yet. Gpredict and other desktop apps can\'t be probed automatically; test them by importing the TLE above and record what happens.</p>';
-    const options = Object.keys(CHECK).map((k) => `<option value="${k}">${esc(CHECK[k][0])}</option>`).join("");
-    el.innerHTML = `<div class="card"><h3>Hand-tested tools</h3>${table}
-      ${LIVE ? `<form class="manual-form" id="manual-form" novalidate>
-        <label>Tool<input name="tool" required maxlength="80" placeholder="Gpredict"></label>
-        <label>Version<input name="version" required maxlength="40" placeholder="2.7"></label>
+        <td>${m.stale_warning === null || m.stale_warning === undefined ? pill("unknown", "neutral") : m.stale_warning ? pill("warns", "good") : pill("silent", "bad")}</td>
+        <td>${m.evidence_url ? `<a href="${esc(m.evidence_url)}" target="_blank" rel="noopener">${/\.(png|jpe?g|webp|gif)$/i.test(m.evidence_url) ? "screenshot" : "link"}</a>` : "—"}${m.notes ? `<span class="sub-line">${esc(m.notes)}</span>` : ""}</td>
+        ${CAN_ACT ? `<td><button class="btn btn--small" data-del-tool="${esc(m.tool)}" data-del-version="${esc(m.version)}">Remove</button></td>` : ""}</tr>`).join("")}
+      </tbody></table></div>` : `<p class="note" style="margin:0">No hand-tested tools recorded yet. Desktop apps such as Gpredict can't be probed automatically: import the TLE above, then record what happened${CAN_ACT ? " here, or with <code>python -m blindspot record-manual … --evidence-file shot.png</code> to attach a screenshot" : ""}.</p>`;
+    el.innerHTML = `<details class="matrix"${entries.length ? " open" : ""}><summary>Hand-tested tools (${entries.length})</summary><div class="card">${table}
+      ${CAN_ACT ? `<form class="manual-form" id="manual-form" novalidate>
+        <label>Tool<input class="input" name="tool" required maxlength="80" placeholder="Gpredict"></label>
+        <label>Version<input class="input" name="version" required maxlength="40" placeholder="2.7"></label>
         <label>Alpha-5 TLE<select name="alpha5" class="select">${options}</select></label>
         <label>OMM<select name="omm" class="select">${options.replace('value="not_tested"', 'value="not_tested" selected')}</select></label>
         <label>Stale warning<select name="stale_warning" class="select"><option value="">unknown</option><option value="true">warns</option><option value="false">silent</option></select></label>
-        <label class="wide">Evidence URL<input name="evidence_url" type="url" placeholder="https://…"></label>
-        <label class="wide">Notes<input name="notes" maxlength="500"></label>
-        <button class="btn" type="submit">Record result</button><span class="form-error" id="manual-error" role="alert"></span>
-      </form>` : ""}</div>`;
-    if (!LIVE) return;
+        <label class="wide">Evidence URL<input class="input" name="evidence_url" type="url" placeholder="https://…"></label>
+        <label>Notes<input class="input" name="notes" maxlength="500"></label>
+        <div class="field--submit" style="display:grid"><button class="btn" type="submit">Record result</button></div>
+        <span class="form-error" id="manual-error" role="alert"></span>
+      </form>` : ""}</div></details>`;
+    if (!CAN_ACT) return;
     $("#manual-form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      const form = event.target;
-      const errorEl = $("#manual-error");
+      const form = event.target, errorEl = $("#manual-error");
       errorEl.textContent = "";
       const invalid = firstInvalidInput(form);
-      if (invalid) {
-        errorEl.textContent = `Check “${invalid.closest("label").firstChild.textContent.trim()}”: ${invalid.validationMessage}`;
-        invalid.focus();
-        return;
-      }
+      if (invalid) { errorEl.textContent = `Check “${fieldName(invalid)}”: ${invalid.validationMessage}`; invalid.focus(); return; }
       const data = Object.fromEntries(new FormData(form));
-      data.tool = data.tool.trim();
-      data.version = data.version.trim();
+      data.tool = data.tool.trim(); data.version = data.version.trim();
       data.stale_warning = data.stale_warning === "" ? null : data.stale_warning === "true";
       const button = form.querySelector("button[type=submit]");
       button.disabled = true;
       try {
         await api("/api/manual", { method: "POST", body: JSON.stringify(data) });
-        renderManual(await api("/api/manual"));
-      } catch (err) {
-        errorEl.textContent = err.message;
-        button.disabled = false;
-      }
+        DATA.manual = await loadManual();
+        renderEvidence();
+      } catch (err) { errorEl.textContent = err.message; button.disabled = false; }
     });
-    el.querySelectorAll("[data-del-tool]").forEach((btn) => btn.addEventListener("click", async () => {
+    $$("[data-del-tool]", el).forEach((btn) => btn.addEventListener("click", async () => {
       try {
         await api(`/api/manual?tool=${encodeURIComponent(btn.dataset.delTool)}&version=${encodeURIComponent(btn.dataset.delVersion)}`, { method: "DELETE" });
-        renderManual(await api("/api/manual"));
+        DATA.manual = await loadManual();
+        renderEvidence();
       } catch (err) { $("#manual-error").textContent = err.message; }
     }));
   }
 
-  // =====================================================================
-  // Scorecard
-  // =====================================================================
-  const STATUS = {
-    fixed_before_headline: ["Ready before the headline", "good"], fixed_after_headline: ["Fixed after the headline", "amber"],
-    fixed: ["Fixed", "good"], partial: ["Partial", "warn"], fix_pending: ["Fix waiting", "warn"],
-    fix_merged: ["Fix merged, not released", "warn"], fix_released: ["Fix released, untested", "amber"],
-    not_started: ["Not started", "bad"], unknown: ["Not audited", "neutral"],
+  function firstInvalidInput(form) {
+    let first = null;
+    $$("input", form).forEach((input) => {
+      const valid = input.checkValidity();
+      input.setAttribute("aria-invalid", String(!valid));
+      if (!valid && !first) first = input;
+    });
+    return first;
+  }
+  const fieldName = (input) => {
+    const label = input.closest("label") || (input.id && $(`label[for="${input.id}"]`));
+    return label ? label.textContent.trim().replace(/\s+°?$/, "") : input.name;
   };
 
-  function renderScorecard(s) {
-    const el = $("#scorecard-body");
-    const counts = Object.entries(s.counts || {}).map(([k, v]) => `<strong>${v}</strong> ${esc((STATUS[k] || [k])[0].toLowerCase())}`).join(" · ");
-    el.innerHTML = `<p class="score-summary">${num(daysSinceHeadline())} days after the headline: ${counts}</p>
-      <div class="score-grid">${(s.libraries || []).map((lib) => {
-        const [label, kind] = STATUS[lib.status] || [lib.status, "neutral"];
-        const reach = lib.reach || {};
-        const related = (lib.related_work || []).slice(0, 5);
-        return `<article class="card score-card"><h3>${esc(lib.display_name)} ${pill(label, kind)}</h3>
-          <p class="note">${esc(lib.notes)}</p>
-          <dl class="kv">
-            ${lib.first_passing_tested_version ? `<dt>Sees six-digit objects since (tested)</dt><dd>${esc(lib.first_passing_tested_version)} · ${esc(dateOnly(lib.first_passing_release_date))}</dd>` : ""}
-            ${lib.first_alpha5_tested_version ? `<dt>Decodes Alpha-5 TLEs since</dt><dd>${esc(lib.first_alpha5_tested_version)} · ${esc(dateOnly(lib.first_alpha5_release_date))}</dd>` : ""}
-            ${lib.silent_failure_versions && lib.silent_failure_versions.length ? `<dt>Silent failures in</dt><dd>${esc(lib.silent_failure_versions.join(", "))}</dd>` : ""}
-            ${lib.fix_pr ? `<dt>Fix merged</dt><dd><a href="${esc(lib.fix_pr.url)}" target="_blank" rel="noopener">#${esc(lib.fix_pr.number)}</a> · ${esc(dateOnly(lib.fix_pr.merged_at))}</dd>
-              <dt>First release with the fix</dt><dd>${lib.fix_released_in ? `${esc(lib.fix_released_in)} · ${esc(lib.fix_release_date)}` : "none yet"}</dd>` : ""}
-            <dt>Versions tested</dt><dd>${esc((lib.tested_versions || []).join(", ") || "none")}</dd>
-            <dt>Latest release</dt><dd>${esc(lib.latest_release || "—")} ${lib.latest_release_date ? `· ${esc(lib.latest_release_date)}` : ""}</dd>
-            <dt>Downloads last week</dt><dd>${num(reach.downloads_last_week)}</dd>
-            <dt>GitHub stars</dt><dd>${num(reach.stars)}</dd>
-          </dl>
-          <div><strong class="note">Related issues & PRs</strong>
-            ${related.length ? `<ul class="related">${related.map((r) => `<li>${pill(r.state, r.state === "merged" ? "good" : r.state === "open" ? "warn" : "neutral")}
-              <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.kind.toUpperCase())} #${esc(r.number)}</a> ${esc(r.title)}</li>`).join("")}</ul>`
-              : '<p class="note">None found about catalog numbers or Alpha-5.</p>'}
-          </div>
-          ${(lib.errors || []).map((e) => `<p class="warn-text">⚠ ${esc(e)}</p>`).join("")}
-          <p class="note"><a href="https://github.com/${esc(lib.repo)}" target="_blank" rel="noopener">${esc(lib.repo)}</a></p>
-        </article>`;
-      }).join("")}</div>
-      <p class="note">"Sees since" is the earliest <em>tested</em> version that passed; add versions to the audit to narrow it down.
-      Generated ${esc(utc(s.generated_at))}.</p>`;
+  function renderEvidence() {
+    const steps = [renderStats, renderTools, renderAudit, renderManual, renderGoneWrong, renderUnsolved, renderWhy, renderPinscan, renderScorecard, renderTimeline, renderOthers, renderCensusBody, renderSources];
+    steps.forEach((fn) => { try { fn(); } catch (err) { console.error(err); } });
+  }
+
+  async function loadEvidence({ fresh = false } = {}) {
+    skeleton($("#stats"), "stats");
+    skeleton($("#tools-table"), "table");
+    skeleton($("#unsolved-body"), "cards");
+    const [census, audit, scorecard, pinscan, manual] = await Promise.all([
+      tryData("census", { fresh }), tryData("audit", { fresh }), tryData("scorecard", { fresh }), tryData("pinscan", { fresh }), loadManual()]);
+    Object.assign(DATA, { census, audit, scorecard, pinscan, manual });
+    renderEvidence();
+    const count = census ? census.active_payloads_blind : null;
+    const heroCount = $("#hero-count");
+    if (count) countUp(heroCount, count);
+    else Sky.ready.then(() => { const c = Sky.context().counts; if (c.six_digit_active) countUp(heroCount, c.six_digit_active); });
+    const satcat = census && (census.data_sources || {}).satcat;
+    $("#footer-mode").textContent = LIVE
+      ? (satcat ? `Data as of ${niceDate(satcat.fetched_at)}.` : "")
+      : `Offline snapshot exported ${utc(SNAPSHOT.exported_at)}.`;
   }
 
   // =====================================================================
-  // Pointing check
+  // Your project: "Is your project blind?"
   // =====================================================================
-  function beamSvg(beamDeg, errors) {
-    const half = beamDeg / 2;
-    const extent = Math.max(half, errors.high) * 1.15;
-    const r = (deg) => Math.max(2, (deg / extent) * 120);
-    return `<svg class="beam-viz" viewBox="-140 -140 280 280" role="img"
-      aria-label="Beam radius ${half.toFixed(2)} degrees, pointing error up to ${errors.high.toFixed(2)} degrees">
-      <circle r="130" fill="none" stroke="#3c3c3c"/>
-      <line x1="-130" y1="0" x2="130" y2="0" stroke="#2b2b2b"/><line x1="0" y1="-130" x2="0" y2="130" stroke="#2b2b2b"/>
-      <circle r="${r(half)}" fill="rgba(78,201,176,0.10)" stroke="#4ec9b0" stroke-width="2"/>
-      <circle r="${r(errors.high)}" fill="none" stroke="#f14c4c" stroke-dasharray="5 4" stroke-width="2"/>
-      <circle r="${r(errors.nominal)}" fill="rgba(240,163,94,0.15)" stroke="#f0a35e" stroke-width="2"/>
-    </svg>
-    <p class="note beam-legend"><span style="color:#4ec9b0">● half-beam ${half.toFixed(2)}°</span>
-      <span style="color:#f0a35e">● nominal ${errors.nominal.toFixed(2)}°</span>
-      <span style="color:#f14c4c">● worst ${errors.high.toFixed(2)}°</span></p>`;
+  const SAMPLES = {
+    python: "numpy>=1.26\nsgp4==2.12\nskyfield>=1.45\nrequests",
+    pyproject: '[project]\nname = "my-tracker"\nversion = "0.1.0"\ndependencies = [\n    "sgp4==2.12",\n    "skyfield>=1.45",\n    "numpy>=1.26",\n]\n',
+    node: '{\n  "name": "my-tracker",\n  "dependencies": {\n    "satellite.js": "^4.1.3",\n    "leaflet": "^1.9.4"\n  }\n}',
+  };
+  const REQ_LINE = /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(\[[^\]]*\])?\s*((?:===|==|>=|<=|~=|!=|>|<)\s*[^;,\s]+(?:\s*,\s*(?:===|==|>=|<=|~=|!=|>|<)\s*[^;,\s]+)*)?\s*(;.*)?$/;
+  const REQ_URL = /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(\[[^\]]*\])?\s*@\s*\S+$/;
+  function parseRequirement(text) {
+    const line = text.trim();
+    let m = line.match(REQ_LINE);
+    if (m) return { name: m[1].toLowerCase(), spec: (m[3] || "").replace(/\s+/g, ""), eco: "pypi" };
+    m = line.match(REQ_URL);
+    return m ? { name: m[1].toLowerCase(), spec: "", eco: "pypi" } : null;
+  }
+  // Poetry's ^ and ~ and bare versions, as PEP 440 ranges.
+  function poetrySpec(spec) {
+    const s = String(spec).trim();
+    if (!s || s === "*") return "";
+    if (s[0] === "^" || (s[0] === "~" && s[1] !== "=")) { const hi = npmMax(s); return `>=${s.replace(/^[\^~]/, "")}${hi ? `,<${hi}` : ""}`; }
+    if (/^\d/.test(s)) return `==${s}`;
+    return s.replace(/\s+/g, "");
+  }
+  function parseToml(text) {
+    const deps = [];
+    let section = "", buffer = null;
+    const pep621 = (key) => (section === "project" && key === "dependencies") || section === "project.optional-dependencies" || section === "dependency-groups";
+    const poetry = () => /^tool\.poetry\.(dependencies|dev-dependencies|group\.[^.]+\.dependencies)$/.test(section);
+    const takeArray = (chunk) => {
+      for (const m of chunk.matchAll(/"([^"]*)"|'([^']*)'/g)) { const dep = parseRequirement(m[1] ?? m[2]); if (dep) deps.push(dep); }
+    };
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.replace(/\s#.*$/, "").replace(/^#.*$/, "");
+      if (buffer !== null) {
+        buffer += ` ${line}`;
+        if (line.includes("]")) { takeArray(buffer); buffer = null; }
+        continue;
+      }
+      const sec = line.match(/^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*$/);
+      if (sec) { section = sec[1].replace(/["']/g, "").trim(); continue; }
+      const kv = line.match(/^\s*("?[A-Za-z0-9_.-]+"?)\s*=\s*(.*)$/);
+      if (!kv) continue;
+      const key = kv[1].replace(/"/g, "");
+      const value = kv[2].trim();
+      if (pep621(key) && value.startsWith("[")) {
+        if (value.includes("]")) takeArray(value); else buffer = value;
+      } else if (poetry() && key.toLowerCase() !== "python") {
+        const version = value.startsWith("{") ? ((value.match(/version\s*=\s*["']([^"']+)["']/) || [])[1] || "") : value.replace(/^["']|["']$/g, "");
+        deps.push({ name: key.toLowerCase(), spec: poetrySpec(version), eco: "pypi" });
+      }
+    }
+    return deps;
+  }
+  function parseDeps(text) {
+    const trimmed = text.trim();
+    if (!trimmed) return { kind: "empty", deps: [] };
+    if (trimmed.startsWith("{")) {
+      let json;
+      try { json = JSON.parse(trimmed); } catch (err) {
+        return { kind: "package.json", deps: [], error: `This looks like a package.json, but it isn't valid JSON (${err.message}).` };
+      }
+      const deps = [];
+      ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"].forEach((key) => {
+        Object.entries((json && json[key]) || {}).forEach(([name, spec]) => deps.push({ name: name.toLowerCase(), spec: String(spec), eco: "npm" }));
+      });
+      return { kind: "package.json", deps };
+    }
+    if (/^\s*\[[^\]]+\]\s*$/m.test(trimmed)) return { kind: "pyproject.toml", deps: parseToml(trimmed) };
+    const deps = [];
+    trimmed.split(/\r?\n/).forEach((rawLine) => {
+      const line = rawLine.replace(/(^|\s)#.*$/, "").trim();
+      if (!line || line.startsWith("-") || line.includes("://")) return;
+      const dep = parseRequirement(line);
+      if (dep) deps.push(dep);
+    });
+    return { kind: "requirements.txt", deps };
+  }
+  function pyBounds(spec) {
+    const b = { lo: null, hi: null, exact: null, hiInc: false };
+    if (!spec) return b;
+    spec.split(",").forEach((clause) => {
+      const m = clause.match(/^(===|==|>=|<=|~=|!=|>|<)(.+)$/);
+      if (!m) return;
+      const [, op, v] = m;
+      if (op === "==" || op === "===") { if (!v.includes("*")) b.exact = v; else { b.lo = v.replace(/\.\*$/, ""); b.hi = bumpPrefix(v.replace(/\.\*$/, "")); } }
+      else if (op === ">=" || op === ">") b.lo = v;
+      else if (op === "<") b.hi = v;
+      else if (op === "<=") { b.hi = v; b.hiInc = true; }
+      else if (op === "~=") { b.lo = v; const parts = v.split("."); b.hi = bumpPrefix(parts.slice(0, Math.max(parts.length - 1, 1)).join(".")); }
+    });
+    return b;
+  }
+  function bumpPrefix(v) { const p = v.split(".").map(Number); p[p.length - 1] += 1; return p.join("."); }
+  function npmMax(spec) {
+    const t = spec.trim().replace(/^[v=]+/, "");
+    if (!t || t === "*" || t === "latest" || t === "x" || /[<>|]|\s-\s/.test(t)) return null;
+    const parts = (s) => { const n = (s.match(/\d+/g) || []).slice(0, 3).map(Number); while (n.length < 3) n.push(0); return n; };
+    if (t[0] === "^") { const [a, b, c] = parts(t.slice(1)); return a > 0 ? `${a + 1}.0.0` : b > 0 ? `0.${b + 1}.0` : `0.0.${c + 1}`; }
+    if (t[0] === "~") { const [a, b] = parts(t.slice(1)); return `${a}.${b + 1}.0`; }
+    const pieces = t.split(".");
+    if (pieces.some((p) => /^[xX*]$/.test(p))) {
+      const fixedParts = pieces.filter((p) => /^\d+$/.test(p)).map(Number);
+      if (!fixedParts.length) return null;
+      fixedParts[fixedParts.length - 1] += 1;
+      return fixedParts.join(".");
+    }
+    if (/^\d+(\.\d+){0,2}/.test(t)) { const [a, b, c] = parts(t); return `${a}.${b}.${c + 1}`; }
+    return null;
+  }
+  function auditThresholds() {
+    const ok = okRuns();
+    const first = (lib, check) => ok.filter((r) => r.library === lib && r.result[check] === "pass").map((r) => r.version).sort(cmpVersion)[0];
+    return { sgp4: first("sgp4", "alpha5") || "2.14", satjsOmm: first("satellite.js", "omm") || "6.0.0", runs: ok };
+  }
+  function assessDep(dep, th) {
+    const tested = (lib, v) => th.runs.find((r) => r.library === lib && r.version === v);
+    if (dep.eco === "pypi" && dep.name === "sgp4") {
+      const b = pyBounds(dep.spec);
+      if (b.exact) {
+        const run = tested("sgp4", b.exact);
+        if (run) {
+          if (run.result.alpha5 === "pass") return ["good", `sgp4 ${b.exact}`, "Tested: reads six-digit satellites from Alpha-5 TLEs correctly."];
+          return ["bad", `sgp4 ${b.exact}`, `In our test it ${run.result.summary.charAt(0).toLowerCase()}${run.result.summary.slice(1)}: it reported satellite ${JSON.stringify(run.result.alpha5_satnum_seen)} for #${(DATA.audit.target || {}).catalog_number}. Upgrade to ${th.sgp4} or later.`];
+        }
+        return cmpVersion(b.exact, th.sgp4) < 0
+          ? ["bad", `sgp4 ${b.exact}`, `Older than ${th.sgp4}, the first version we found that decodes Alpha-5. Expect six-digit satellites to be misread. Upgrade.`]
+          : ["good", `sgp4 ${b.exact}`, `At or after ${th.sgp4}; we didn't test this exact version, but every version we tested from ${th.sgp4} on passes.`];
+      }
+      if (b.hi && (cmpVersion(b.hi, th.sgp4) < 0 || (cmpVersion(b.hi, th.sgp4) === 0 && !b.hiInc))) return ["bad", `sgp4 ${dep.spec}`, `Every version this allows is older than ${th.sgp4}: six-digit satellites will be misread. Raise the limit.`];
+      if (b.lo && cmpVersion(b.lo, th.sgp4) >= 0) return ["good", `sgp4 ${dep.spec}`, `Only allows ${th.sgp4} or later.`];
+      return ["partial", `sgp4 ${dep.spec || "(no version)"}`, `Allows versions before ${th.sgp4}. Fine if your environment or lock file resolves to ${th.sgp4}+; pin sgp4>=${th.sgp4} to be sure.`];
+    }
+    if (dep.eco === "pypi" && dep.name === "skyfield") {
+      return ["info", `skyfield ${dep.spec || ""}`.trim(), `Skyfield reads TLEs through python-sgp4, so what matters is your sgp4 version (${th.sgp4}+ is fine). Load six-digit satellites from OMM where you can.`];
+    }
+    if (dep.eco === "npm" && dep.name === "satellite.js") {
+      const hi = npmMax(dep.spec);
+      if (hi && cmpVersion(hi, th.satjsOmm) <= 0) return ["bad", `satellite.js ${dep.spec}`, `Every version this allows is older than ${th.satjsOmm}: no OMM support, so six-digit satellites load only from Alpha-5 TLEs and their number stays as text (“A0000”).`];
+      return ["partial", `satellite.js ${dep.spec}`, `OMM works from ${th.satjsOmm}. Alpha-5 TLEs still give the catalog number as text (“A0000”) in every version we tested: load OMM, or convert IDs with alpha5ToNumber (7.x).`];
+    }
+    return null;
+  }
+  function runChecker() {
+    const out = $("#checker-out");
+    const parsed = parseDeps($("#checker-input").value);
+    const msg = (text, error = false) => { out.innerHTML = `<p class="checker-msg${error ? " checker-msg--error" : ""}">${text}</p>`; };
+    if (parsed.kind === "empty") { msg("Paste the contents of a requirements.txt, pyproject.toml or package.json above, or try one of the examples."); return; }
+    if (parsed.error) { msg(esc(parsed.error), true); return; }
+    const n = parsed.deps.length;
+    if (!n) { msg(`0 dependencies found. Paste the contents of a requirements.txt, pyproject.toml or package.json${parsed.kind === "package.json" ? " (this package.json has no dependencies)" : ""}.`); return; }
+    const th = auditThresholds();
+    const results = parsed.deps.map((d) => assessDep(d, th)).filter(Boolean);
+    const found = `Read as ${parsed.kind}: ${plural(n, "dependency", "dependencies")} found`;
+    if (!results.length) {
+      msg(`${found}. None of them are libraries we audited (python-sgp4, Skyfield, satellite.js). For other parsers such as PyEphem or tle.js, see ${link(SOURCES.gpconf, "gpconf's findings")}.`);
+      return;
+    }
+    const icon = { bad: ["Blind", "bad"], partial: ["Check", "partial"], good: ["OK", "good"], info: ["Note", "info"] };
+    out.innerHTML = `<p class="checker-msg">${found}; ${plural(results.length, "is", "are")} audited.</p>
+      <ul class="verdict-list">${results.map(([kind, what, why]) => `<li class="verdict-item">${pill(...icon[kind])}<div><span class="mono">${esc(what)}</span><p>${esc(why)}</p></div></li>`).join("")}</ul>`;
   }
 
+  // =====================================================================
+  // Your dish: sky plot, close-up and a data-age slider
+  // =====================================================================
+  const STATIONS = [
+    { id: 2550, name: "USU GAS · Utah, USA", lat: 41.7, lon: -111.8, alt: 1382 },
+    { id: 1696, name: "PE0SAT-31 · Netherlands", lat: 51.7, lon: 5.0, alt: 5 },
+    { id: 2107, name: "JH4XSY · Japan", lat: 36.1, lon: 140.2, alt: 5 },
+    { id: 1861, name: "LW2DYB · Argentina", lat: -38.3, lon: -57.9, alt: 10 },
+  ];
+  // Typical beamwidths (≈ 70 λ / D for dishes).
+  const BEAMS = [
+    { label: "X-band dish · 1°", v: 1 }, { label: "3 m S-band dish · 3°", v: 3 },
+    { label: "UHF Yagi · 20°", v: 20 }, { label: "VHF Yagi · 30°", v: 30 },
+  ];
+  const DEFAULT_AGE_DAYS = 30;
   const VERDICT_TEXT = {
-    on_target: "On target: the data is fresh enough for this antenna",
-    marginal: "Marginal: worst-case error eats most of the beam",
-    likely_miss: "Likely miss: worst-case error is wider than the beam",
+    on_target: ["On target", "the worst-case error stays well inside the beam."],
+    marginal: ["Marginal", "the worst-case error eats most of the beam."],
+    likely_miss: ["Likely miss", "the worst-case error is wider than the beam."],
+    not_applicable: ["No verdict", "the error model doesn't apply to this orbit."],
   };
+  const pointingVerdict = (errDeg, beam) => (errDeg <= beam / 4 ? "on_target" : errDeg <= beam / 2 ? "marginal" : "likely_miss");
 
-  function renderPass(p) {
-    const el = $("#pass-body");
-    if (!p.found) {
-      empty(el, `No pass found for ${p.satellite.name || p.satellite.catalog_number}`, p.message);
-      return;
+  const Dish = (() => {
+    const SIZE = 400, C = 200, R = 168;
+    let autoRan = false, anim = 0;
+    const polar = (alt, az) => {
+      const r = R * (90 - Math.max(alt, -4)) / 90;
+      return [C + r * Math.sin(az * DEG), C - r * Math.cos(az * DEG)];
+    };
+    function at(track, t) {
+      if (t <= track[0].t) return track[0];
+      for (let i = 1; i < track.length; i += 1) {
+        if (track[i].t >= t) {
+          const a = track[i - 1], b = track[i], k = (t - a.t) / (b.t - a.t);
+          let daz = b.az - a.az;
+          if (daz > 180) daz -= 360;
+          if (daz < -180) daz += 360;
+          return { t, alt: a.alt + (b.alt - a.alt) * k, az: (a.az + daz * k + 360) % 360, range_km: a.range_km + (b.range_km - a.range_km) * k };
+        }
+      }
+      return track[track.length - 1];
     }
-    const pass = p.pass;
-    el.innerHTML = `<div class="card pass-result">
-      <div>${beamSvg(p.station.beamwidth_deg, p.pointing_error_deg)}</div>
-      <div>
-        <p class="verdict verdict--${esc(p.verdict)}">${esc(VERDICT_TEXT[p.verdict])}</p>
-        <p>${esc(p.satellite.name)} (${esc(p.satellite.catalog_number)}) · orbit data epoch ${esc(utc(p.satellite.epoch))}
-          ${p.stale ? pill("stale data", "bad") : pill("fresh data", "good")}</p>
-        <dl class="kv">
-          <dt>Rise / max / set</dt><dd>${esc(pass.rise.slice(11, 19))} / ${esc(pass.culminate.slice(11, 19))} / ${esc(pass.set.slice(11, 19))} UTC (${esc(pass.culminate.slice(0, 10))})</dd>
-          <dt>Max elevation · azimuth</dt><dd>${num(pass.max_elevation_deg, 1)}° · ${num(pass.azimuth_at_max_deg, 1)}°</dd>
-          <dt>Range at max</dt><dd>${num(pass.range_at_max_km, 0)} km</dd>
-          <dt>Data age at pass</dt><dd>${num(p.data_age_days, 2)} days</dd>
-          <dt>Position error (low–high)</dt><dd>${num(p.position_error_km.low, 1)}–${num(p.position_error_km.high, 1)} km</dd>
-          <dt>Pointing error (nominal / worst)</dt><dd>${num(p.pointing_error_deg.nominal, 2)}° / ${num(p.pointing_error_deg.high, 2)}°</dd>
-          <dt>Beamwidth</dt><dd>${num(p.station.beamwidth_deg, 1)}°</dd>
-          <dt>Timing error</dt><dd>~${num(p.timing_error_s.nominal, 1)} s</dd>
-        </dl>
-        <p class="note">${esc(p.model_source)} ${p.upcoming_passes > 1 ? `${p.upcoming_passes} passes in the search window.` : ""}</p>
-      </div></div>`;
-  }
+    const pathFor = (pts) => {
+      let d = "", pen = false;
+      pts.forEach((p) => {
+        if (p.alt < 0) { pen = false; return; }
+        const [x, y] = polar(p.alt, p.az);
+        d += `${pen ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
+        pen = true;
+      });
+      return d;
+    };
+    function plotSvg() {
+      const rings = [0, 30, 60].map((alt) => {
+        const r = R * (90 - alt) / 90;
+        return `<circle class="ring${alt === 0 ? " ring--horizon" : ""}" cx="${C}" cy="${C}" r="${r}"/><text class="lbl" x="${C + 4}" y="${C - r + 13}">${alt}°</text>`;
+      }).join("");
+      const card = [["N", 0], ["E", 90], ["S", 180], ["W", 270]].map(([t, az]) => {
+        const [x, y] = polar(-9, az);
+        return `<text class="cardinal" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${t}</text>`;
+      }).join("");
+      return `<svg class="skyplot" viewBox="0 0 ${SIZE} ${SIZE}" role="img" aria-labelledby="skyplot-title">
+        <title id="skyplot-title">Sky above the station: the satellite's real path, and where stale data would point the antenna</title>
+        <line class="axis" x1="${C}" y1="${C - R}" x2="${C}" y2="${C + R}"/><line class="axis" x1="${C - R}" y1="${C}" x2="${C + R}" y2="${C}"/>
+        ${rings}${card}
+        <path class="track-true" id="plot-true" data-tip="Where the satellite really goes, from current orbit data"/>
+        <path class="track-stale" id="plot-stale" data-tip="Where orbit data this old says it is: the same path, but early or late"/>
+        <rect class="zoom-box" id="plot-zoom" data-tip="The area shown in the close-up"/>
+        <line class="offset" id="plot-offset"/>
+        <circle class="sat-true" id="plot-sat" r="5" data-tip="Where the satellite really is"/>
+        <circle class="dish-dot" id="plot-dish" r="5" data-tip="Where the antenna points, following the old data"/>
+      </svg>`;
+    }
+    // Close-up around the antenna's aim point, drawn to scale in degrees.
+    function closeupSvg() {
+      return `<svg class="skyplot" viewBox="0 0 200 200" role="img" aria-labelledby="closeup-title">
+        <title id="closeup-title">Close-up: the antenna beam, the error circle and the real satellite, to scale</title>
+        <rect x="0.5" y="0.5" width="199" height="199" class="zoom-box"/>
+        <line class="axis" x1="100" y1="6" x2="100" y2="194"/><line class="axis" x1="6" y1="100" x2="194" y2="100"/>
+        <circle class="err" id="cu-err" cx="100" cy="100" r="0" data-tip="Worst-case pointing error for data this old"/>
+        <circle class="beam" id="cu-beam" cx="100" cy="100" r="0" data-tip="The antenna beam (half the beamwidth each side of the aim point)"/>
+        <line class="offset" id="cu-line" x1="100" y1="100"/>
+        <circle class="dish-dot" cx="100" cy="100" r="4" data-tip="Where the antenna points"/>
+        <circle class="sat-true" id="cu-sat" r="4.5" data-tip="Where the satellite really is"/>
+        <line id="cu-scale" stroke="#f4f1ff" stroke-width="1.5" y1="186" y2="186" x1="12"/>
+        <text class="lbl" id="cu-scale-lbl" x="12" y="180"></text>
+      </svg>`;
+    }
 
-  function setupPassForm() {
-    const form = $("#pass-form");
-    if (!LIVE) {
-      form.querySelectorAll("input, select, button").forEach((n) => { n.disabled = true; });
-      empty($("#pass-body"), "Live feature", "The pointing check runs against the server. Start it with:", "python -m blindspot serve");
-      return;
-    }
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const errorEl = $("#pass-error");
-      errorEl.textContent = "";
-      const firstInvalid = firstInvalidInput(form);
-      if (firstInvalid) {
-        errorEl.textContent = `Check “${firstInvalid.closest("label").firstChild.textContent.trim()}”: ${firstInvalid.validationMessage}`;
-        firstInvalid.focus();
+    function render(p, { sample = false } = {}) {
+      const el = $("#pass-body");
+      if (!p.found) {
+        const titles = { always_visible: "Always above the horizon", below_horizon: "No pass in this window" };
+        empty(el, titles[p.reason] || `No pass found for ${displayName(p.satellite.name) || p.satellite.catalog_number}`,
+          `${p.message}${p.model_message ? ` ${p.model_message}` : ""}`);
         return;
       }
+      const pass = p.pass;
+      const beam = p.station.beamwidth_deg;
+      const tc = (Date.parse(pass.culminate) - Date.parse(pass.rise)) / 1000;
+      const model = p.error_model;
+      const valid = p.model_valid !== false && model;
+      const actualAge = clamp(p.data_age_days, 0, 30);
+      dataChip($("#chip-dish"), { label: "Orbit data", iso: p.satellite.epoch });
+      el.innerHTML = `${sample ? `<p class="note">Computed when this report was exported: #${esc(p.satellite.catalog_number)} over ${esc(STATIONS[0].name)} with a ${num(beam)}° dish. New checks need the live server.</p>` : ""}
+        <div class="dish">
+          <div class="card">${plotSvg()}
+            <div class="plot-legend"><span><i></i>Real path</span><span><i class="stale"></i>Old data's path</span><span><i class="beam"></i>Beam</span><span><i class="err"></i>Error</span></div>
+            <div class="plot-actions"><button class="btn btn--small" type="button" id="plot-play">▶ Play the pass</button>
+              <span class="note">${pass.in_progress ? "Pass in progress now. " : ""}Hover the shapes for what they mean.</span></div>
+          </div>
+          <div class="dish__side">
+            <div class="card">
+              <p class="verdict" id="dish-verdict"></p>
+              <p class="note" style="margin:var(--s2) 0 0">${esc(displayName(p.satellite.name))} (#${esc(p.satellite.catalog_number)}) · pass times from live orbit data, ${num(p.data_age_days, 1)} days old ${pill("live data", "info", "The pass itself is computed from the newest data")}</p>
+            </div>
+            ${valid ? `<div class="card slider">
+              <div class="slider__top"><label for="age-slider">If your station's orbit data were this old</label><span class="slider__value" id="age-value"></span></div>
+              <input type="range" id="age-slider" min="0" max="30" step="0.5" value="${DEFAULT_AGE_DAYS}" aria-describedby="age-help">
+              <div class="slider__scale"><span>0 days</span><span>today's data: ${num(p.data_age_days, 1)} d</span><span>30 days</span></div>
+              <p class="note" id="age-help" style="margin:0">Starts at a month-old TLE, like a station that stopped updating. Drag it, or <button class="link-btn" type="button" id="age-actual">use today's data age</button>.</p>
+              <div class="closeup">${closeupSvg()}<div><p id="cu-text"></p><p class="note" id="cu-scale-text"></p></div></div>
+            </div>` : `<div class="card"><p style="margin:0">${esc(p.model_message || "The error model doesn't apply to this orbit.")}</p></div>`}
+            <div class="card"><dl class="kv">
+              <dt>Rise · highest · set (UTC)</dt><dd>${esc(pass.rise.slice(11, 19))} · ${esc(pass.culminate.slice(11, 19))} · ${esc(pass.set.slice(11, 19))}</dd>
+              <dt>Date</dt><dd>${esc(pass.culminate.slice(0, 10))}</dd>
+              <dt>Highest elevation · azimuth</dt><dd>${num(pass.max_elevation_deg, 1)}° · ${num(pass.azimuth_at_max_deg, 1)}°</dd>
+              <dt>Range at highest point</dt><dd>${num(pass.range_at_max_km)} km</dd>
+              <dt>${term("beamwidth")}</dt><dd>${num(beam, 1)}°</dd>
+              ${valid ? `<dt>Position error (worst)</dt><dd id="out-km">—</dd><dt>Pointing error (worst)</dt><dd id="out-deg">—</dd><dt>Early or late by</dt><dd id="out-s">—</dd>` : ""}
+            </dl>
+            <p class="note" style="margin:var(--s3) 0 0">${esc(p.model_source)}${p.upcoming_passes > 1 ? ` ${p.upcoming_passes} passes in the search window.` : ""}</p></div>
+          </div>
+        </div>`;
+
+      const track = p.track || [];
+      $("#plot-true").setAttribute("d", pathFor(track));
+      let dtNow = 0, errDegNow = 0;
+      const setMarkers = (t, dt) => {
+        const real = at(track, t), pointed = at(track, t - dt);
+        const [sx, sy] = polar(real.alt, real.az), [dx, dy] = polar(pointed.alt, pointed.az);
+        $("#plot-sat").setAttribute("cx", sx); $("#plot-sat").setAttribute("cy", sy);
+        $("#plot-dish").setAttribute("cx", dx); $("#plot-dish").setAttribute("cy", dy);
+        const off = $("#plot-offset");
+        off.setAttribute("x1", dx); off.setAttribute("y1", dy); off.setAttribute("x2", sx); off.setAttribute("y2", sy);
+        return { real, pointed, dx, dy };
+      };
+      const update = () => {
+        const v = $("#dish-verdict");
+        if (!valid) {
+          v.className = "verdict verdict--not_applicable";
+          v.innerHTML = `<span>${VERDICT_TEXT.not_applicable[0]}</span>: ${VERDICT_TEXT.not_applicable[1]}`;
+          $("#plot-stale").setAttribute("d", ""); setMarkers(tc, 0);
+          $("#plot-zoom").setAttribute("width", 0);
+          return;
+        }
+        const age = Number($("#age-slider").value);
+        const errKm = model.at_epoch_km + model.growth_km_per_day.high * age;
+        const errDeg = Math.atan2(errKm, pass.range_at_max_km) / DEG;
+        errDegNow = errDeg;
+        dtNow = errKm / pass.velocity_km_s;
+        const verdict = pointingVerdict(errDeg, beam);
+        $("#age-value").textContent = `${num(age, 1)} days`;
+        $("#out-km").textContent = `${num(errKm, 1)} km`;
+        $("#out-deg").textContent = `${num(errDeg, 2)}°`;
+        $("#out-s").textContent = `${num(dtNow, 1)} s`;
+        v.className = `verdict verdict--${verdict}`;
+        v.innerHTML = `<small>With ${num(age, age % 1 ? 1 : 0)}-day-old orbit data and a ${num(beam, beam % 1 ? 1 : 0)}° beam</small><span>${VERDICT_TEXT[verdict][0]}</span>: ${VERDICT_TEXT[verdict][1]}`;
+        $("#plot-stale").setAttribute("d", pathFor(track.map((pt) => at(track, pt.t - dtNow))));
+        const m = setMarkers(tc, dtNow);
+        // Close-up: centred on the aim point; the satellite sits errDeg away along its real direction of travel.
+        const hw = Math.max(beam * 0.75, errDeg * 1.3, 0.3);
+        const k = 90 / hw;
+        let ux = ((m.real.az - m.pointed.az + 540) % 360 - 180) * Math.cos(m.pointed.alt * DEG), uy = m.real.alt - m.pointed.alt;
+        const len = Math.hypot(ux, uy) || 1;
+        ux /= len; uy /= len;
+        const sx = 100 + ux * errDeg * k, sy = 100 - uy * errDeg * k;
+        $("#cu-beam").setAttribute("r", ((beam / 2) * k).toFixed(1));
+        $("#cu-err").setAttribute("r", Math.max(errDeg * k, 1).toFixed(1));
+        $("#cu-sat").setAttribute("cx", sx.toFixed(1)); $("#cu-sat").setAttribute("cy", sy.toFixed(1));
+        $("#cu-line").setAttribute("x2", sx.toFixed(1)); $("#cu-line").setAttribute("y2", sy.toFixed(1));
+        const unit = hw > 6 ? 5 : hw > 2.5 ? 1 : hw > 1 ? 0.5 : 0.1;
+        $("#cu-scale").setAttribute("x2", (12 + unit * k).toFixed(1));
+        $("#cu-scale-lbl").textContent = `${unit}°`;
+        const inside = errDeg <= beam / 2;
+        $("#cu-text").innerHTML = `The antenna aims where ${num(age, age % 1 ? 1 : 0)}-day-old data says the satellite is. In the worst case the real satellite is <strong class="${inside ? "teal" : "pink"}">${num(errDeg, 2)}°</strong> away, ${inside ? "inside" : "outside"} the ${num(beam, beam % 1 ? 1 : 0)}° beam (±${num(beam / 2, beam % 2 ? 1 : 0)}°).`;
+        $("#cu-scale-text").textContent = `Close-up: ${num(hw * 2, hw < 1 ? 2 : 1)}° across. The dashed path on the sky plot is ${num(dtNow, 1)} s behind the real one.`;
+        // Box on the big plot showing the close-up area (at least 14 px so it stays visible).
+        const boxPx = Math.max((hw * 2 / 90) * R, 14);
+        const zoom = $("#plot-zoom");
+        zoom.setAttribute("x", (m.dx - boxPx / 2).toFixed(1)); zoom.setAttribute("y", (m.dy - boxPx / 2).toFixed(1));
+        zoom.setAttribute("width", boxPx.toFixed(1)); zoom.setAttribute("height", boxPx.toFixed(1));
+      };
+      if (valid) {
+        $("#age-slider").addEventListener("input", update);
+        $("#age-actual").addEventListener("click", () => { $("#age-slider").value = String(Math.round(actualAge * 2) / 2); update(); });
+      }
+      update();
+
+      $("#plot-play").addEventListener("click", () => {
+        cancelAnimationFrame(anim);
+        const t0 = track[0].t, t1 = track[track.length - 1].t;
+        if (REDUCED_MOTION) { setMarkers(tc, dtNow); return; }
+        const start = performance.now(), duration = 6000;
+        const step = (now) => {
+          const k = clamp((now - start) / duration, 0, 1);
+          setMarkers(t0 + (t1 - t0) * k, dtNow);
+          if (k < 1) anim = requestAnimationFrame(step); else update();
+        };
+        anim = requestAnimationFrame(step);
+      });
+      bindPlotTips(el);
+      return errDegNow;
+    }
+
+    function bindPlotTips(root) {
+      const tip = $("#plot-tip");
+      $$("[data-tip]", root).forEach((node) => {
+        node.addEventListener("mouseenter", () => { tip.textContent = node.dataset.tip; tip.hidden = false; });
+        node.addEventListener("mousemove", (e) => { tip.style.left = `${Math.min(e.clientX + 12, window.innerWidth - 310)}px`; tip.style.top = `${e.clientY + 12}px`; });
+        node.addEventListener("mouseleave", () => { tip.hidden = true; });
+      });
+    }
+
+    function friendlyPassError(err, catnr) {
+      if (err.status === 404) return ["No orbit data", err.message.startsWith("No orbit data") ? err.message : `No orbit data for #${catnr}.`];
+      if (err.status === 503) return ["Couldn't reach CelesTrak", err.message];
+      if (err.status === 422) return ["Check the form", err.message];
+      return ["Something went wrong", err.status ? `The server couldn't compute this pass (HTTP ${err.status}).` : err.message];
+    }
+
+    async function submit() {
+      const form = $("#pass-form"), errorEl = $("#pass-error");
+      errorEl.textContent = "";
+      const invalid = firstInvalidInput(form);
+      if (invalid) { errorEl.textContent = `Check “${fieldName(invalid)}”: ${invalid.validationMessage}`; invalid.focus(); return; }
       const data = new FormData(form);
       const params = new URLSearchParams();
       ["catnr", "lat", "lon", "alt", "beam", "min_el", "hours"].forEach((k) => { if (data.get(k) !== "") params.set(k, data.get(k)); });
-      if (data.get("start")) params.set("start", `${data.get("start")}Z`);
       const button = form.querySelector("button[type=submit]");
       button.disabled = true;
-      loading($("#pass-body"), 1);
+      skeleton($("#pass-body"), "dish");
       try {
-        renderPass(await api(`/api/pass?${params}`));
+        render(await api(`/api/pass?${params}`));
       } catch (err) {
-        if (err.status === 404) empty($("#pass-body"), "No orbit data for that satellite", err.message);
-        else failure($("#pass-body"), err.message);
+        const [title, message] = friendlyPassError(err, data.get("catnr"));
+        failure($("#pass-body"), title, message);
       } finally {
         button.disabled = false;
       }
-    });
-  }
+    }
 
-  function openPassFor(catnr) {
-    showTab("pass");
-    const form = $("#pass-form");
-    form.catnr.value = String(catnr);
-    form.requestSubmit();
-  }
-
-  // =====================================================================
-  // Tabs & boot
-  // =====================================================================
-  const CRUMBS = { sky: "/ sky-map", counter: "/ counter", audit: "/ library-audit", scorecard: "/ scorecard", pass: "/ pointing-check" };
-  const SECTIONS = {
-    sky: () => {},
-    counter: async () => {
-      loading($("#census-body"));
-      await Sky.ready;    // so the newest-objects table can link to the map
-      return loadSection("census", $("#census-body"), renderCensus, { title: "No census yet", command: "python -m blindspot census" });
-    },
-    audit: () => loadSection("audit", $("#audit-body"), renderAudit,
-      { title: "No audit yet", command: "python -m blindspot audit" }),
-    scorecard: () => loadSection("scorecard", $("#scorecard-body"), renderScorecard,
-      { title: "No scorecard yet", command: "python -m blindspot scorecard" }),
-    pass: () => {},
-  };
-  const RELOAD = {
-    counter: () => loadSection("census", $("#census-body"), renderCensus, { title: "No census yet", command: "" }, { fresh: true }),
-    audit: () => loadSection("audit", $("#audit-body"), renderAudit, { title: "No audit yet", command: "" }, { fresh: true }),
-    scorecard: () => loadSection("scorecard", $("#scorecard-body"), renderScorecard, { title: "No scorecard yet", command: "" }, { fresh: true }),
-  };
-
-  function showTab(name) {
-    if (!SECTIONS[name]) name = "sky";
-    document.querySelectorAll(".activity__btn").forEach((tab) => {
-      const on = tab.dataset.tab === name;
-      tab.classList.toggle("is-active", on);
-      tab.setAttribute("aria-selected", String(on));
-    });
-    document.querySelectorAll(".panel").forEach((panel) => { panel.hidden = panel.id !== `panel-${name}`; });
-    $("#crumb").textContent = CRUMBS[name];
-    Sky.setActive(name === "sky");
-    if (!loaded.has(name)) { loaded.add(name); SECTIONS[name](); }
-    if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
-  }
-
-  async function fillStatus() {
-    const census = await tryData("census");
-    $("#status-data").textContent = census ? `data ${dateOnly(census.generated_at)}` : "no census yet";
-  }
-
-  function boot() {
-    Starfield.start();
-    $("#days-since").textContent = `Day ${daysSinceHeadline()} since #100000`;
-    document.querySelectorAll(".activity__btn").forEach((tab) => tab.addEventListener("click", () => showTab(tab.dataset.tab)));
-    if (LIVE) {
-      $("#status-mode").textContent = "● live server";
-      $("#refresh-census").addEventListener("click", (e) => runJob("/api/census/refresh", $("#job-census"), e.currentTarget, async () => {
-        dataCache.delete("sky");
-        await RELOAD.counter();
-        fillStatus();
+    function init() {
+      const form = $("#pass-form");
+      $("#station-presets").innerHTML = STATIONS.map((s, i) => `<span style="display:inline-flex;align-items:center;gap:4px">
+        <button type="button" class="chip${i === 0 ? " is-active" : ""}" data-station="${i}">${esc(s.name)}</button>
+        <a class="note" href="https://network.satnogs.org/stations/${s.id}/" target="_blank" rel="noopener" aria-label="SatNOGS page for ${esc(s.name)}">↗</a></span>`).join("");
+      $("#beam-presets").innerHTML = BEAMS.map((b) => `<button type="button" class="chip${b.v === 3 ? " is-active" : ""}" data-beam="${b.v}">${esc(b.label)}</button>`).join("");
+      $$("[data-station]").forEach((btn) => btn.addEventListener("click", () => {
+        const s = STATIONS[Number(btn.dataset.station)];
+        form.lat.value = s.lat; form.lon.value = s.lon; form.alt.value = s.alt;
+        $$("[data-station]").forEach((b) => b.classList.toggle("is-active", b === btn));
+        if (LIVE) submit();
       }));
-      $("#run-audit").addEventListener("click", (e) => runJob("/api/audit/run", $("#job-audit"), e.currentTarget, RELOAD.audit, {}));
-      $("#refresh-scorecard").addEventListener("click", (e) => runJob("/api/scorecard/refresh", $("#job-scorecard"), e.currentTarget, RELOAD.scorecard));
+      $$("[data-beam]").forEach((btn) => btn.addEventListener("click", () => {
+        form.beam.value = btn.dataset.beam;
+        $$("[data-beam]").forEach((b) => b.classList.toggle("is-active", b === btn));
+        if (LIVE) submit();
+      }));
+      form.beam.addEventListener("input", () => $$("[data-beam]").forEach((b) => b.classList.toggle("is-active", b.dataset.beam === form.beam.value)));
+      if (!LIVE) {
+        $$("input, button", form).forEach((n) => { n.disabled = true; });
+        if (SNAPSHOT.sample_pass) render(SNAPSHOT.sample_pass, { sample: true });
+        else empty($("#pass-body"), "Live feature", "The pointing check runs on the server: start it with python -m blindspot serve.");
+        return;
+      }
+      form.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+      const startOnce = () => { if (!autoRan) { autoRan = true; submit(); } };
+      if ("IntersectionObserver" in window) {
+        const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) { startOnce(); io.disconnect(); } }, { rootMargin: "200px" });
+        io.observe($("#dish"));
+      } else startOnce();
+    }
+    function openFor(catnr) {
+      $("#pass-form").catnr.value = String(catnr);
+      autoRan = true;
+      Router.go("dish");
+      if (LIVE) submit();
+    }
+    return { init, openFor };
+  })();
+
+  // =====================================================================
+  // Limits: where every number came from
+  // =====================================================================
+  function renderSources() {
+    const { census, audit, scorecard, pinscan } = DATA;
+    const rows = [];
+    Object.values((census && census.data_sources) || {}).forEach((s) => rows.push([s.label, s.fetched_at, s.stale ? "download failed; older copy in use" : ""]));
+    if (audit) rows.push(["Library audit", audit.generated_at, ""]);
+    if (scorecard) rows.push(["PyPI, npm and GitHub (scorecard)", scorecard.generated_at, ""]);
+    rows.push(["GitHub pin scan", pinscan ? pinscan.generated_at : null,
+      pinscan ? `${num(pinTotal(pinscan))} pinned projects found` : (LIVE ? "not run yet (needs GITHUB_TOKEN)" : "not included in this snapshot")]);
+    if (DATA.manual.length) rows.push(["Hand tests", DATA.manual.map((m) => m.recorded_at).sort().pop(), `${plural(DATA.manual.length, "tool", "tools")}`]);
+    if (!LIVE) rows.push(["This snapshot exported", SNAPSHOT.exported_at, ""]);
+    $("#sources-body").innerHTML = `<div class="sources">${rows.map(([label, iso, note]) => `<div><span>${esc(label)}</span>
+      <span class="note">${iso ? `${esc(utc(iso))} · ${esc(ageText(iso))} ago` : ""}${iso && note ? " · " : ""}${esc(note)}</span></div>`).join("")}</div>`;
+  }
+
+  // =====================================================================
+  // Navigation and boot
+  // =====================================================================
+  // =====================================================================
+  // Entry screen: a slowly turning spiral galaxy and an Enter button. Shown once per browser session.
+  // =====================================================================
+  const Gate = (() => {
+    const root = $("#gate");
+    const canvas = $("#gate-canvas");
+    const ctx = canvas.getContext("2d");
+    const KEY = "blindspot-entered";
+    let W = 0, H = 0, DPR = 1, R = 0, raf = 0, spin = 0, last = 0, field = [], onEnter = () => {};
+    let galaxy = null;   // pre-rendered face-on galaxy; each frame only rotates and tilts this image
+
+    // Two spiral arms with pink and lavender haze, a bright bulge and ~14,000 stars, drawn once.
+    function build() {
+      let seed = 3;
+      const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5;
+      R = Math.max(W, H) * 0.46;
+      const size = Math.min(Math.round(R * 2 * DPR), 2400);
+      const k = size / 2;   // galaxy radius in off-screen pixels
+      galaxy = document.createElement("canvas");
+      galaxy.width = galaxy.height = size;
+      const g = galaxy.getContext("2d");
+      g.translate(k, k);
+      const armPoint = (t, arm, spread) => {
+        const r = 0.06 + t * 0.94, th = arm * Math.PI + t * 4.4 + gauss() * spread;
+        return [Math.cos(th) * r * k, Math.sin(th) * r * k];
+      };
+      g.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 380; i += 1) {   // haze along the arms
+        const t = Math.pow(rand(), 0.9);
+        const [x, y] = armPoint(t, i % 2, 0.35 - 0.15 * t);
+        const rr = (0.05 + rand() * 0.09) * k * (1 - 0.4 * t);
+        const tint = rand() < 0.55 ? "236,110,196" : "150,120,255";
+        const grad = g.createRadialGradient(x, y, 0, x, y, rr);
+        grad.addColorStop(0, `rgba(${tint},0.10)`); grad.addColorStop(1, `rgba(${tint},0)`);
+        g.fillStyle = grad; g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill();
+      }
+      const core = g.createRadialGradient(0, 0, 0, 0, 0, k * 0.42);
+      core.addColorStop(0, "rgba(255,240,248,0.95)"); core.addColorStop(0.08, "rgba(255,190,230,0.6)");
+      core.addColorStop(0.3, "rgba(200,110,210,0.22)"); core.addColorStop(1, "rgba(90,60,180,0)");
+      g.fillStyle = core; g.beginPath(); g.arc(0, 0, k * 0.42, 0, Math.PI * 2); g.fill();
+      const colors = ["255,240,248", "255,160,215", "200,182,255", "160,196,255"];
+      const n = 14000;
+      for (let i = 0; i < n; i += 1) {
+        let x, y, c;
+        if (rand() < 0.25) {
+          const r = Math.pow(rand(), 2.4) * 0.24 * k, th = rand() * Math.PI * 2;
+          x = Math.cos(th) * r; y = Math.sin(th) * r; c = rand() < 0.7 ? 0 : 1;
+        } else {
+          const t = Math.pow(rand(), 0.75);
+          [x, y] = armPoint(t, i % 2, 0.5 - 0.28 * t);
+          c = rand() < 0.45 ? 2 : rand() < 0.5 ? 1 : 3;
+        }
+        const sz = (0.6 + Math.pow(rand(), 4) * 2.2) * DPR;
+        g.fillStyle = `rgba(${colors[c]},${0.25 + rand() * 0.7})`;
+        g.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+      }
+      field = Array.from({ length: 260 }, () => [rand() * W, rand() * H, rand() * 1.1 + 0.3, rand() * 0.5 + 0.15]);
+    }
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth; H = window.innerHeight;
+      canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+      build();
+      if (REDUCED_MOTION) draw(performance.now());
+    }
+    function draw(now) {
+      const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
+      last = now;
+      spin += dt * 0.03;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      ctx.fillStyle = "#04030f";
+      ctx.fillRect(0, 0, W, H);
+      field.forEach(([x, y, r, a], i) => {
+        ctx.fillStyle = `rgba(240,236,255,${REDUCED_MOTION ? a : a * (0.7 + 0.3 * Math.sin(now / 900 + i))})`;
+        ctx.fillRect(x, y, r, r);
+      });
+      ctx.save();
+      ctx.translate(W / 2, H / 2);
+      ctx.rotate(-0.38);
+      ctx.scale(1, 0.46);   // tilt the disc away from the viewer
+      ctx.rotate(spin);
+      ctx.drawImage(galaxy, -R, -R, R * 2, R * 2);
+      ctx.restore();
+      if (!REDUCED_MOTION) raf = requestAnimationFrame(draw);
+    }
+    function enter() {
+      try { sessionStorage.setItem(KEY, "1"); } catch (_) { /* private mode: show the gate again next time */ }
+      root.classList.add("is-leaving");
+      document.documentElement.classList.remove("gate-open");
+      setTimeout(() => {
+        cancelAnimationFrame(raf);
+        window.removeEventListener("resize", resize);
+        document.documentElement.classList.add("entered");
+        root.classList.remove("is-leaving");
+      }, REDUCED_MOTION ? 0 : 800);
+      onEnter();
+    }
+    const isOpen = () => document.documentElement.classList.contains("gate-open");
+    // Calls back with true after the visitor presses Enter, or with false at once if the gate was already passed.
+    function init(callback) {
+      if (document.documentElement.classList.contains("entered")) { callback(false); return; }
+      onEnter = () => callback(true);
+      document.documentElement.classList.add("gate-open");
+      $("#gate-enter").addEventListener("click", enter);
+      window.addEventListener("resize", resize);
+      resize();
+      if (!REDUCED_MOTION) raf = requestAnimationFrame(draw);
+      $("#gate-enter").focus({ preventScroll: true });
+    }
+    return { init, isOpen };
+  })();
+
+  // =====================================================================
+  // Intro popup: the problem and the solution, in under a minute
+  // =====================================================================
+  const Intro = (() => {
+    const dlg = $("#intro");
+    function open() {
+      if (dlg.open) return;
+      if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+      dlg.scrollTop = 0;
+      $("#intro-globe").focus({ preventScroll: true });
+    }
+    function close() {
+      if (!dlg.open) return;
+      if (typeof dlg.close === "function") dlg.close(); else dlg.removeAttribute("open");
+    }
+    function fill() {
+      const c = DATA.census, el = $("#intro-numbers");
+      if (!c) { el.hidden = true; return; }
+      const pct = c.active_payloads_total ? (c.active_payloads_blind / c.active_payloads_total) * 100 : 0;
+      el.innerHTML = `Right now <b class="pink">${num(c.active_payloads_blind)}</b> of the ${num(c.active_payloads_total)} active satellites (${num(pct, 1)}%) and ${num(c.blind_in_orbit)} objects in orbit have six-digit numbers, and about ${num(Math.round(c.assigned_per_week))} more are catalogued every week.`;
+      el.hidden = false;
+    }
+    function init() {
+      $("#intro-globe").addEventListener("click", () => { close(); Router.go("top"); });
+      $$("[data-intro-go]").forEach((b) => b.addEventListener("click", () => { close(); Router.go(b.dataset.introGo); }));
+      $("#nav-about").addEventListener("click", open);
+      // A click on the backdrop (outside the dialog's box) closes it.
+      dlg.addEventListener("click", (e) => {
+        if (e.target !== dlg) return;
+        const r = dlg.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+      });
+    }
+    return { init, open, fill };
+  })();
+
+  // =====================================================================
+  // Pages: each navbar item is its own view, chosen by the URL hash (#how, #evidence, …).
+  // A hash that names an element inside a view (#matrix, #pass-body) opens that view and scrolls to it.
+  // =====================================================================
+  const Router = (() => {
+    const views = $$(".view");
+    const HOME = "top";
+    let current = null, first = true;
+    function resolve(id) {
+      const el = id ? document.getElementById(id) : null;
+      const view = el ? el.closest(".view") : null;
+      if (!view) return { view: document.getElementById(HOME), el: null };
+      return { view, el: el === view ? null : el };
+    }
+    function show() {
+      const id = decodeURIComponent(location.hash.slice(1)).replace(/^\//, "");
+      if (id === "main") { $("#main").focus(); return; }
+      const { view, el } = resolve(id);
+      const changed = view !== current;
+      if (changed) {
+        views.forEach((v) => { v.hidden = v !== view; v.classList.remove("is-entering"); });
+        if (!REDUCED_MOTION && !first) { void view.offsetWidth; view.classList.add("is-entering"); }
+        current = view;
+        const navLinks = $("#nav-links");
+        $$("a[href^='#']", navLinks).forEach((a) => {
+          const on = a.getAttribute("href") === `#${view.id}`;
+          a.classList.toggle("is-current", on);
+          // On phones the navbar scrolls sideways: keep the current page's link in sight.
+          if (on && navLinks.scrollWidth > navLinks.clientWidth) navLinks.scrollTo({ left: Math.max(a.offsetLeft - 16, 0) });
+        });
+        document.title = view.id === HOME ? "Blindspot: what orbit software can no longer see" : `${view.dataset.title} · Blindspot`;
+        // Tables measured while hidden were 0 wide: let them re-measure now the view is visible.
+        window.dispatchEvent(new Event("blindspot:view"));
+      }
+      Sky.setActive(view.id === HOME && !Gate.isOpen());
+      if (el) {
+        if (el.tagName === "DETAILS") el.open = true;
+        el.scrollIntoView({ block: "start" });
+      } else if (changed) {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+        if (!first && view.id !== HOME) {
+          const heading = view.querySelector("h2");
+          if (heading) { heading.setAttribute("tabindex", "-1"); heading.focus({ preventScroll: true }); }
+        }
+      }
+      first = false;
+    }
+    function go(id) {
+      if (location.hash !== `#${id}`) history.pushState(null, "", `#${id}`);
+      show();
+    }
+    function init() {
+      window.addEventListener("hashchange", show);
+      window.addEventListener("popstate", show);
+      show();
+    }
+    return { init, show, go };
+  })();
+
+  function bindNav() {
+    const nav = $("#top-nav");
+    const onScroll = () => nav.classList.toggle("is-scrolled", window.scrollY > 10);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+  }
+
+  async function boot() {
+    drawStarfield();
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawStarfield, 150); });
+    $$(".js-day").forEach((n) => { n.textContent = daysSinceHeadline(); });
+    Terms.init();
+    Overflow.init();
+    Drawer.init();
+    $("#try-input").addEventListener("input", renderTry);
+    $$("[data-try]").forEach((b) => b.addEventListener("click", () => { $("#try-input").value = b.dataset.try; renderTry(); }));
+    renderTry();
+    $("#checker-run").addEventListener("click", runChecker);
+    $$("[data-sample]").forEach((b) => b.addEventListener("click", () => { $("#checker-input").value = SAMPLES[b.dataset.sample]; runChecker(); }));
+
+    if (LIVE) {
+      STATUS = await api("/api/status").catch(() => null);
+      CAN_ACT = !(STATUS && STATUS.read_only);
+      if (STATUS && STATUS.read_only) {
+        const banner = $("#mode-banner");
+        banner.hidden = false;
+        banner.textContent = "This server is read-only: downloads, re-tests and edits are switched off.";
+      }
     } else {
-      document.querySelectorAll(".live-only").forEach((n) => { n.hidden = true; });
-      $("#app").classList.add("is-offline");
-      $("#status-mode").textContent = `◌ offline snapshot · ${utc(SNAPSHOT.exported_at)}`;
+      CAN_ACT = false;
+    }
+    if (!CAN_ACT) $$(".live-only").forEach((n) => { n.hidden = true; });
+
+    if (CAN_ACT) {
+      $("#refresh-census").addEventListener("click", (e) => runJob("/api/census/refresh", $("#job-census"), e.currentTarget, async () => {
+        markHave("sky", "census");
+        await loadEvidence({ fresh: true });
+      }));
+      $("#run-audit").addEventListener("click", (e) => {
+        const input = $("#audit-target");
+        const target = Number(input.value.trim());
+        if (!/^\d{6}$/.test(input.value.trim()) || target < SIX || target > ALPHA5_MAX) {
+          input.setAttribute("aria-invalid", "true");
+          const job = $("#job-audit");
+          job.hidden = false; job.className = "job job--failed";
+          job.textContent = "The test satellite must be a catalog number from 100000 to 339999.";
+          input.focus();
+          return;
+        }
+        input.setAttribute("aria-invalid", "false");
+        runJob("/api/audit/run", $("#job-audit"), e.currentTarget, async () => { markHave("audit"); await loadEvidence({ fresh: true }); }, { target });
+      });
+      $("#refresh-scorecard").addEventListener("click", (e) => runJob("/api/scorecard/refresh", $("#job-scorecard"), e.currentTarget, async () => { markHave("scorecard"); await loadEvidence({ fresh: true }); }));
+      $("#run-pinscan").addEventListener("click", (e) => {
+        if (STATUS && !STATUS.github_token) {
+          const job = $("#job-pinscan");
+          job.hidden = false; job.className = "job job--failed";
+          job.innerHTML = '<div class="job__title">Needs a GitHub token</div>GitHub only allows code search with a token. Start the server with GITHUB_TOKEN set (no scopes needed) and try again.';
+          return;
+        }
+        runJob("/api/pinscan/run", $("#job-pinscan"), e.currentTarget, async () => { markHave("pinscan"); await loadEvidence({ fresh: true }); });
+      });
+    }
+
+    if (!LIVE) {
       const banner = $("#mode-banner");
       banner.hidden = false;
-      banner.textContent = `Offline snapshot exported ${utc(SNAPSHOT.exported_at)}. Everything works except the pointing check, which needs the server.`;
+      banner.textContent = `Offline snapshot exported ${utc(SNAPSHOT.exported_at)}. Everything works without a server; only new pointing checks need one.`;
     }
-    setupPassForm();
-    fillStatus();
-    Sky.init();
-    window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
-    showTab(location.hash.slice(1) || "sky");
+    Dish.init();
+    bindNav();
     Intro.init();
+    Router.init();
+    Gate.init((entered) => { if (entered) Intro.open(); Router.show(); });
+    Sky.init();
+    await loadEvidence();
+    Intro.fill();
   }
 
   boot();

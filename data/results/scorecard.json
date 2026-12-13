@@ -1,9 +1,10 @@
 {
-  "generated_at": "2026-12-12T19:38:10+00:00",
+  "generated_at": "2026-12-13T06:50:49+00:00",
   "headline_date": "2026-07-11",
-  "days_since_headline": 154,
+  "days_since_headline": 155,
   "counts": {
-    "fixed_before_headline": 3,
+    "fixed_before_headline": 2,
+    "partial": 1,
     "fix_merged": 1
   },
   "libraries": [
@@ -13,18 +14,6 @@
       "ecosystem": "pypi",
       "repo": "brandon-rhodes/python-sgp4",
       "notes": "Reference SGP4 implementation for Python; Skyfield and many tools build on it.",
-      "status": "fixed_before_headline",
-      "first_passing_tested_version": "2.13",
-      "first_passing_release_date": "2020-10-14",
-      "first_alpha5_tested_version": "2.14",
-      "first_alpha5_release_date": "2020-12-16",
-      "blind_tested_versions": [
-        "2.12"
-      ],
-      "silent_failure_versions": [
-        "2.12",
-        "2.13"
-      ],
       "tested_versions": [
         "2.12",
         "2.13",
@@ -32,6 +21,27 @@
         "2.20",
         "2.27"
       ],
+      "blind_tested_versions": [
+        "2.12",
+        "2.13"
+      ],
+      "silent_failure_versions": [
+        "2.12",
+        "2.13"
+      ],
+      "raw_id_versions": [],
+      "stale_warning_versions": [],
+      "first_alpha5_tested_version": "2.14",
+      "first_alpha5_release_date": "2020-12-16",
+      "first_omm_tested_version": "2.13",
+      "first_omm_release_date": "2020-10-14",
+      "latest_tested_version": "2.27",
+      "latest_tested_verdict": "sees",
+      "paired_versions": {},
+      "status": "fixed_before_headline",
+      "first_passing_tested_version": "2.14",
+      "first_passing_release_date": "2020-12-16",
+      "inherits": null,
       "latest_release": "2.27",
       "latest_release_date": "2026-07-03",
       "related_work": [
@@ -43,7 +53,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/pull/170",
           "created_at": "2026-09-01T18:31:09Z",
           "closed_at": null,
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "issue",
@@ -53,7 +64,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/issues/169",
           "created_at": "2026-08-20T15:32:00Z",
           "closed_at": null,
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -63,7 +75,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/pull/181",
           "created_at": "2026-11-23T03:08:30Z",
           "closed_at": null,
-          "merged_at": null
+          "merged_at": null,
+          "match": "possible"
         },
         {
           "kind": "pr",
@@ -73,7 +86,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/pull/180",
           "created_at": "2026-11-20T17:02:23Z",
           "closed_at": null,
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "issue",
@@ -83,7 +97,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/issues/179",
           "created_at": "2026-11-08T15:10:52Z",
           "closed_at": null,
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -93,7 +108,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/pull/174",
           "created_at": "2026-10-24T22:00:53Z",
           "closed_at": "2026-11-09T15:06:57Z",
-          "merged_at": "2026-11-09T15:06:57Z"
+          "merged_at": "2026-11-09T15:06:57Z",
+          "match": "possible"
         },
         {
           "kind": "issue",
@@ -103,7 +119,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/issues/173",
           "created_at": "2026-10-10T13:46:08Z",
           "closed_at": null,
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -113,7 +130,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/pull/172",
           "created_at": "2026-09-21T20:17:10Z",
           "closed_at": "2026-09-24T12:58:27Z",
-          "merged_at": "2026-09-24T12:58:27Z"
+          "merged_at": "2026-09-24T12:58:27Z",
+          "match": "possible"
         },
         {
           "kind": "issue",
@@ -123,7 +141,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/issues/171",
           "created_at": "2026-09-21T04:51:27Z",
           "closed_at": "2026-09-24T12:58:28Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "issue",
@@ -133,7 +152,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/issues/143",
           "created_at": "2025-06-25T19:58:58Z",
           "closed_at": "2025-07-29T14:06:20Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "possible"
         },
         {
           "kind": "pr",
@@ -143,7 +163,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/pull/129",
           "created_at": "2024-03-11T22:14:51Z",
           "closed_at": "2025-02-15T13:13:58Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "possible"
         },
         {
           "kind": "issue",
@@ -153,7 +174,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/issues/128",
           "created_at": "2023-12-14T10:19:31Z",
           "closed_at": "2025-02-15T13:39:38Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "issue",
@@ -163,7 +185,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/issues/65",
           "created_at": "2020-06-25T20:33:34Z",
           "closed_at": "2021-01-08T13:45:58Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "possible"
         },
         {
           "kind": "issue",
@@ -173,7 +196,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/issues/97",
           "created_at": "2021-09-03T06:46:32Z",
           "closed_at": "2023-04-27T10:53:47Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -183,7 +207,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/pull/98",
           "created_at": "2021-09-18T05:03:08Z",
           "closed_at": "2023-04-27T11:03:11Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -193,7 +218,8 @@
           "url": "https://github.com/brandon-rhodes/python-sgp4/pull/104",
           "created_at": "2022-05-24T10:17:49Z",
           "closed_at": "2023-04-26T14:38:34Z",
-          "merged_at": "2023-04-26T14:38:34Z"
+          "merged_at": "2023-04-26T14:38:34Z",
+          "match": "possible"
         }
       ],
       "reach": {
@@ -201,7 +227,7 @@
         "forks": 103,
         "last_push": "2026-11-09T15:42:35Z",
         "repo_url": "https://github.com/brandon-rhodes/python-sgp4",
-        "downloads_last_week": 361928,
+        "downloads_last_week": 368066,
         "downloads_source": "pypistats.org"
       },
       "errors": []
@@ -211,18 +237,33 @@
       "display_name": "Skyfield",
       "ecosystem": "pypi",
       "repo": "skyfielders/python-skyfield",
-      "notes": "Parses TLEs through python-sgp4, so its result also depends on the installed sgp4.",
-      "status": "fixed_before_headline",
-      "first_passing_tested_version": "1.48",
-      "first_passing_release_date": "2024-02-07",
-      "first_alpha5_tested_version": "1.48",
-      "first_alpha5_release_date": "2024-02-07",
-      "blind_tested_versions": [],
-      "silent_failure_versions": [],
+      "notes": "Parses TLEs through python-sgp4, so its result is python-sgp4's. Each Skyfield version is tested with the newest sgp4 released before it.",
       "tested_versions": [
         "1.48",
         "1.55"
       ],
+      "blind_tested_versions": [],
+      "silent_failure_versions": [],
+      "raw_id_versions": [],
+      "stale_warning_versions": [],
+      "first_alpha5_tested_version": "1.48",
+      "first_alpha5_release_date": "2024-02-07",
+      "first_omm_tested_version": "1.55",
+      "first_omm_release_date": "2026-08-07",
+      "latest_tested_version": "1.55",
+      "latest_tested_verdict": "sees",
+      "paired_versions": {
+        "1.48": {
+          "sgp4": "2.23"
+        },
+        "1.55": {
+          "sgp4": "2.27"
+        }
+      },
+      "status": "fixed_before_headline",
+      "first_passing_tested_version": "1.48",
+      "first_passing_release_date": "2024-02-07",
+      "inherits": "python-sgp4",
       "latest_release": "1.55",
       "latest_release_date": "2026-08-07",
       "related_work": [
@@ -234,7 +275,8 @@
           "url": "https://github.com/skyfielders/python-skyfield/issues/1102",
           "created_at": "2025-11-05T02:59:19Z",
           "closed_at": "2025-11-17T11:20:09Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "possible"
         },
         {
           "kind": "issue",
@@ -244,7 +286,8 @@
           "url": "https://github.com/skyfielders/python-skyfield/issues/1037",
           "created_at": "2025-02-11T04:47:22Z",
           "closed_at": null,
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "issue",
@@ -254,7 +297,8 @@
           "url": "https://github.com/skyfielders/python-skyfield/issues/995",
           "created_at": "2024-08-15T07:06:11Z",
           "closed_at": "2025-01-05T14:55:34Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "issue",
@@ -264,7 +308,8 @@
           "url": "https://github.com/skyfielders/python-skyfield/issues/961",
           "created_at": "2024-04-30T19:37:52Z",
           "closed_at": "2024-08-27T12:26:13Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "issue",
@@ -274,7 +319,8 @@
           "url": "https://github.com/skyfielders/python-skyfield/issues/763",
           "created_at": "2022-07-19T21:23:54Z",
           "closed_at": "2024-06-13T10:27:26Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "issue",
@@ -284,25 +330,16 @@
           "url": "https://github.com/skyfielders/python-skyfield/issues/394",
           "created_at": "2020-06-22T20:39:11Z",
           "closed_at": "2021-07-09T00:51:25Z",
-          "merged_at": null
-        },
-        {
-          "kind": "issue",
-          "number": 39,
-          "title": "Names and New Cross Index",
-          "state": "closed",
-          "url": "https://github.com/skyfielders/python-skyfield/issues/39",
-          "created_at": "2014-12-30T09:59:28Z",
-          "closed_at": "2018-09-04T03:46:37Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         }
       ],
       "reach": {
         "stars": 1823,
-        "forks": 276,
+        "forks": 277,
         "last_push": "2026-09-29T01:14:06Z",
         "repo_url": "https://github.com/skyfielders/python-skyfield",
-        "downloads_last_week": 182638,
+        "downloads_last_week": 180260,
         "downloads_source": "pypistats.org"
       },
       "errors": []
@@ -313,22 +350,36 @@
       "ecosystem": "npm",
       "repo": "shashwatak/satellite-js",
       "notes": "Most-used SGP4 library in JavaScript; propagates Alpha-5 TLEs but leaves the catalog number as the raw string (decode it with alpha5ToNumber in 7.x).",
-      "status": "fixed_before_headline",
-      "first_passing_tested_version": "6.0.0",
-      "first_passing_release_date": "2025-04-06",
-      "first_alpha5_tested_version": null,
-      "first_alpha5_release_date": null,
-      "blind_tested_versions": [
-        "4.1.4",
-        "5.0.0"
-      ],
-      "silent_failure_versions": [],
       "tested_versions": [
         "4.1.4",
         "5.0.0",
         "6.0.0",
         "7.2.0"
       ],
+      "blind_tested_versions": [
+        "4.1.4",
+        "5.0.0",
+        "6.0.0",
+        "7.2.0"
+      ],
+      "silent_failure_versions": [],
+      "raw_id_versions": [
+        "4.1.4",
+        "5.0.0",
+        "6.0.0",
+        "7.2.0"
+      ],
+      "stale_warning_versions": [],
+      "first_alpha5_tested_version": null,
+      "first_alpha5_release_date": null,
+      "first_omm_tested_version": "6.0.0",
+      "first_omm_release_date": "2025-04-06",
+      "latest_tested_version": "7.2.0",
+      "latest_tested_verdict": "partial",
+      "paired_versions": {},
+      "status": "partial",
+      "open_prs": 0,
+      "inherits": null,
       "latest_release": "7.2.0",
       "latest_release_date": "2026-11-11",
       "related_work": [
@@ -340,7 +391,8 @@
           "url": "https://github.com/shashwatak/satellite-js/issues/185",
           "created_at": "2026-09-24T21:40:16Z",
           "closed_at": "2026-10-13T06:58:52Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -350,7 +402,8 @@
           "url": "https://github.com/shashwatak/satellite-js/pull/187",
           "created_at": "2026-09-25T22:34:52Z",
           "closed_at": "2026-09-28T08:44:25Z",
-          "merged_at": "2026-09-28T08:44:25Z"
+          "merged_at": "2026-09-28T08:44:25Z",
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -360,7 +413,8 @@
           "url": "https://github.com/shashwatak/satellite-js/pull/186",
           "created_at": "2026-09-25T22:17:34Z",
           "closed_at": "2026-09-26T10:14:13Z",
-          "merged_at": "2026-09-26T10:14:13Z"
+          "merged_at": "2026-09-26T10:14:13Z",
+          "match": "possible"
         },
         {
           "kind": "issue",
@@ -370,7 +424,8 @@
           "url": "https://github.com/shashwatak/satellite-js/issues/135",
           "created_at": "2024-11-19T20:03:05Z",
           "closed_at": "2025-04-03T11:10:55Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -380,7 +435,8 @@
           "url": "https://github.com/shashwatak/satellite-js/pull/85",
           "created_at": "2021-01-08T04:33:43Z",
           "closed_at": "2021-01-10T06:50:15Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         }
       ],
       "reach": {
@@ -399,6 +455,18 @@
       "ecosystem": "manual",
       "repo": "csete/gpredict",
       "notes": "Desktop tracker used by radio amateurs; audited by hand (record with `record-manual`).",
+      "tested_versions": [],
+      "blind_tested_versions": [],
+      "silent_failure_versions": [],
+      "raw_id_versions": [],
+      "stale_warning_versions": [],
+      "first_alpha5_tested_version": null,
+      "first_alpha5_release_date": null,
+      "first_omm_tested_version": null,
+      "first_omm_release_date": null,
+      "latest_tested_version": null,
+      "latest_tested_verdict": null,
+      "paired_versions": {},
       "status": "fix_merged",
       "fix_pr": {
         "number": 446,
@@ -408,7 +476,7 @@
       },
       "fix_released_in": null,
       "fix_release_date": null,
-      "tested_versions": [],
+      "inherits": null,
       "latest_release": "2.7",
       "latest_release_date": "2026-11-01",
       "related_work": [
@@ -420,7 +488,8 @@
           "url": "https://github.com/csete/gpredict/issues/444",
           "created_at": "2026-11-07T11:35:58Z",
           "closed_at": "2026-11-14T23:22:51Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -430,7 +499,8 @@
           "url": "https://github.com/csete/gpredict/pull/446",
           "created_at": "2026-11-09T10:16:03Z",
           "closed_at": "2026-11-14T23:22:50Z",
-          "merged_at": "2026-11-14T23:22:50Z"
+          "merged_at": "2026-11-14T23:22:50Z",
+          "match": "specific"
         },
         {
           "kind": "pr",
@@ -440,13 +510,14 @@
           "url": "https://github.com/csete/gpredict/pull/412",
           "created_at": "2026-07-18T23:54:33Z",
           "closed_at": "2026-07-18T23:57:06Z",
-          "merged_at": null
+          "merged_at": null,
+          "match": "specific"
         }
       ],
       "reach": {
-        "stars": 1219,
-        "forks": 312,
-        "last_push": "2026-12-12T12:13:21Z",
+        "stars": 1220,
+        "forks": 313,
+        "last_push": "2026-12-12T23:23:51Z",
         "repo_url": "https://github.com/csete/gpredict"
       },
       "errors": []
