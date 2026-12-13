@@ -51,7 +51,7 @@ For a complete walkthrough of every part of the project and the manual steps bef
 - **python-sgp4 2.13** reads OMM correctly, so it is "partly" fixed: only its Alpha-5 TLE path is wrong.
 - **Skyfield** parses TLEs through python-sgp4. The audit installs each Skyfield version with the newest sgp4 released before it (1.48 → sgp4 2.23), so it reflects a real install of the time; both tested versions pass.
 - **None of the tested versions warns** when you propagate 30-day-old orbit data.
-- **Gpredict:** an Alpha-5 parser was merged (PR #446, 14 Nov 2026) *after* the latest release (2.7, 1 Nov 2026), so the fix is not in any release yet. The scorecard flags this as "Fix merged, not released". Gpredict is a desktop app and can't be probed automatically; how 2.7 actually behaves needs a hand test (see below).
+- **Gpredict:** an Alpha-5 parser was merged (PR #446, 14 Nov 2026) *after* the latest release (2.7, 1 Nov 2026), so the fix is not in any release yet. The scorecard flags this as "Fix merged, not released". Gpredict is a desktop app and can't be probed automatically; Hand test of 2.7 (13 Dec 2026): importing SARAMAGO's Alpha-5 TLE with "Add new satellites" on reports 0 updated, **1 skipped**, 0 new, with no error; the ISS TLE in the same format updates normally. Screenshot: [docs/evidence/gpredict-2.7.png](docs/evidence/gpredict-2.7.png).
 
 The latest releases of the major libraries were mostly fixed *before* the headline. What remains unsolved: older pinned versions, raw IDs that apps must decode themselves, no warnings about stale data, and untested desktop tools.
 

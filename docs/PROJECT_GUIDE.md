@@ -68,7 +68,7 @@ What the audit found (11 versions of three libraries):
 * **python-sgp4 2.14** (released December 2020) and every later version tested (2.20, 2.27) decode Alpha-5 correctly.
 * **Skyfield** reads TLEs through python-sgp4, so its result is python-sgp4's. Each Skyfield version is tested with the sgp4 that was current when it came out (1.48 with sgp4 2.23, 1.55 with sgp4 2.27); both read it correctly.
 * **satellite.js** (the most-used JavaScript SGP4 library) 4.1.4, 5.0.0, 6.0.0 and 7.2.0 all compute the right orbit but return the catalog number as the text `"A0000"`. Any code that looks satellites up by number misses them unless it calls the `alpha5ToNumber` helper added in 7.x. OMM input works from 6.0.0.
-* **Gpredict**, a desktop app, can't be probed automatically; its Alpha-5 fix (pull request #446) was merged on 14 November 2026, two weeks after the 2.7 release, so no release contains it yet. It needs a hand test (section 5.6).
+* **Gpredict**, a desktop app, can't be probed automatically; its Alpha-5 fix (pull request #446) was merged on 14 November 2026, two weeks after the 2.7 release, so no release contains it yet. Our hand test of 2.7 (13 Dec 2026, section 5.6): importing SARAMAGO's Alpha-5 TLE from a local file, with "Add new satellites to local database" switched on, reports 0 updated, **1 skipped**, 0 new, and shows no error, so the satellite is silently left out. The ISS TLE in the same format imports normally (1 updated, 0 skipped), so the Alpha-5 number is what makes the difference.
 * **0 of 11** versions warn when the orbit data is 30 days old.
 
 ### 1.7 Why "silent" is the dangerous part
@@ -420,7 +420,7 @@ Runs entirely in the page; nothing is uploaded.
 * **Which free tools can read it?** One row per tool at its newest tested version:
   * Columns: Can it read the number? / Does it use the new format? / Does it warn if data is old? / Fixed yet?
   * Sub-lines: "since 2.14 (Dec 2020)", "2.12 and 2.13: silently wrong", "Only as text 'A0000'".
-  * Gpredict shows "Not tested yet · desktop app: needs a hand test" until you record one; then the recorded result.
+  * Gpredict shows "Not tested yet · desktop app: needs a hand test" until you record one; then the recorded result. Now: "No: skipped without an error", tested by hand, 2.7.
   * Legend dots: Works, Partly, Shows an error, Silently wrong, Not tested.
   * On phones the table scrolls sideways, with a "Swipe sideways" hint and an edge fade while there's more to see.
   * Summary sentence in colour: "155 days later: 2 of 4 tools fixed, 1 partly fixed and 1 with a fix waiting." (categories with zero are left out).
