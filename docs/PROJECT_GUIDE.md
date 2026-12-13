@@ -512,7 +512,7 @@ The dependency checker (section 2.17):
   * the pin scan is a lower bound;
   * counts come from CelesTrak's public catalog.
 * **Next steps:** satellite.js returning numeric IDs by default, an optional stale-data warning in python-sgp4, a monthly public tracker, hand-testing desktop apps.
-* **How it was built:** AI disclosure (code generated with Claude from our design; we ran, verified, extended and audited it) and the repository link.
+* **How it was built:** AI disclosure (we wrote the base code and did all research, content and testing; AI assistance helped extend and audit the build) and the repository link.
 * **Data on this page:** every source with its timestamp and age (CelesTrak SATCAT, GP active, audit, scorecard, pin scan "not run yet (needs GITHUB_TOKEN)" or its result, hand tests, snapshot export time).
 * **Glossary:** catalog number, TLE, Alpha-5, OMM, SGP4, epoch, beamwidth, COSPAR ID. The same definitions pop up when you hover, focus or tap any dotted-underlined term anywhere.
 
