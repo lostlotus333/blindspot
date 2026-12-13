@@ -52,3 +52,13 @@ def test_dedupe_history_collapses_repeats_without_data_at():
 def test_satcat_with_missing_columns_is_rejected():
     with pytest.raises(DataError, match="missing expected columns"):
         parse_satcat("NAME,ID\nX,1\n")
+
+
+def test_active_count_is_reconciled_with_census_payloads(settings):
+    from blindspot.census import compute_census
+    from blindspot.ingest import load_gp, load_satcat
+    c = compute_census(load_satcat(settings.raw_dir / "satcat.csv"), load_gp(settings.raw_dir / "gp_active.json"))
+    rec = c["active_reconciliation"]
+    assert rec["active_six_digit"] == c["active_payloads_blind"]
+    assert sum(rec["active_by_type"].values()) == rec["active_six_digit"]
+    assert rec["census_payloads"] == c["blind_by_type"].get("Payload", 0)

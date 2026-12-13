@@ -212,3 +212,24 @@ def test_model_not_applied_outside_low_earth_orbit(settings):
         assert result["model_valid"] is False
         outcomes.add(result.get("reason") or result.get("verdict"))
     assert "always_visible" in outcomes and "below_horizon" in outcomes
+
+
+def test_manual_evidence_screenshot_is_copied_into_docs(tmp_path, monkeypatch):
+    from blindspot.audit import manual
+    monkeypatch.setattr(manual, "PROJECT_ROOT", tmp_path)
+    shot = tmp_path / "shot.PNG"
+    shot.write_bytes(b"\x89PNG")
+    path = manual.save_evidence(shot, "Gpredict", "2.7")
+    assert path == "evidence/gpredict-2.7.png" and (tmp_path / "docs" / path).exists()
+    with pytest.raises(manual.ManualResultError):
+        manual.save_evidence(tmp_path / "missing.png", "Gpredict", "2.7")
+
+
+def test_manual_accepts_local_evidence_and_raw_id(settings):
+    from blindspot.audit.manual import ManualResultError, record_manual
+    entry = record_manual(settings, {"tool": "Gpredict", "version": "2.7", "alpha5": "raw_id",
+                                     "evidence_url": "evidence/gpredict-2.7.png"})
+    assert entry["verdict"] == "partial" and entry["evidence_url"] == "evidence/gpredict-2.7.png"
+    with pytest.raises(ManualResultError):
+        record_manual(settings, {"tool": "Gpredict", "version": "2.7", "alpha5": "pass",
+                                 "evidence_url": "evidence/../secret.png"})

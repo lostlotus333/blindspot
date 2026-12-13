@@ -23,13 +23,14 @@ def iso_now() -> str:
     return utc_now().isoformat(timespec="seconds")
 
 
-def write_json(path: Path, payload: Any) -> None:
+def write_json(path: Path, payload: Any, compact: bool = False) -> None:
     """Write JSON atomically so a crash never leaves a half-written result file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2, ensure_ascii=False, default=str)
+            json.dump(payload, handle, ensure_ascii=False, default=str,
+                      **({"separators": (",", ":")} if compact else {"indent": 2}))
         os.replace(tmp_name, path)
     except BaseException:
         Path(tmp_name).unlink(missing_ok=True)

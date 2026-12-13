@@ -6,33 +6,33 @@
 
 ## Screenshots
 
-![The problem, in three beats](docs/screenshots/problem.png)
+![1,192 satellites can't be seen by older tracking software](docs/screenshots/hero.png)
 
-| The overflow: 69999 → 100000 | Interactive sky map |
+| A satellite selected | What older software sees |
 |---|---|
-| ![The sixth digit doesn't fit](docs/screenshots/overflow.png) | ![Interactive sky map with a satellite selected](docs/screenshots/sky-map.png) |
-| **Legacy view: what a TLE-only tool sees** | **How many?** |
-| ![Legacy view: the six-digit satellites vanish](docs/screenshots/legacy-view.png) | ![Counter](docs/screenshots/counter.png) |
-| **Which software breaks?** | **Fixed yet?** |
-| ![Library audit version matrix](docs/screenshots/audit.png) | ![Unsolved items and scorecard](docs/screenshots/scorecard.png) |
-| **Will my dish miss?** (data-age slider at 30 days) | **Phone** |
-| ![Sky plot of a pass with stale data](docs/screenshots/pointing-check.png) | ![Mobile view](docs/screenshots/mobile.png) |
+| ![SARAMAGO selected: the new and old formats side by side](docs/screenshots/selected.png) | ![Legacy view: the six-digit satellites vanish](docs/screenshots/legacy-view.png) |
+| **How it works** | **The evidence** |
+| ![The problem, in three beats](docs/screenshots/how-it-works.png) | ![Counts five months after the headline](docs/screenshots/evidence.png) |
+| **Which free tools can read it?** | **What's still unsolved** |
+| ![Tools table](docs/screenshots/tools.png) | ![Unsolved items](docs/screenshots/unsolved.png) |
+| **Will my dish miss?** (3° dish, 30-day-old data) | **Phone** |
+| ![Sky plot and close-up of a pass with stale data](docs/screenshots/pointing-check.png) | ![Mobile view](docs/screenshots/mobile.png) |
 
 Captured from live data on 13 Dec 2026.
 
 
 ## What it does
 
-The dashboard tells the story in order, one question per tab:
+One scrolling page that tells the story in order:
 
-| Tab | What you get |
+| Section | What you get |
 |---|---|
-| **The problem** | Three beats (catalog number → five slots → 100000 doesn't fit) with the overflow animation, a "type any catalog number" widget showing how each tool reads it, three sourced facts on why it matters, a timeline of what happened after the headlines, and a glossary (terms also have hover/tap definitions). |
-| **How many?** | How many objects in orbit have six-digit numbers ("about 1 in N tracked objects"), active payloads, growth per week, and an **interactive 3D sky map** of every six-digit satellite. **Legacy view** makes them vanish, as in TLE-only tools. Click any row or dot for its TLE (Alpha-5 field highlighted), OMM and how each library version reads it. |
-| **Which software breaks?** | Each library *version* fed the same real six-digit satellite as an Alpha-5 TLE and as OMM, in isolated installs, compared with a reference orbit. A "No error. Wrong satellite." callout shows the silent failure side by side. **Is your project blind?** checks a pasted `requirements.txt`, `pyproject.toml` or `package.json` in the browser. |
-| **Fixed yet?** | What's still unsolved, the per-library scorecard (latest release vs. newest tested verdict, fix PRs, possibly-related matches kept apart), an optional GitHub **pin scan** of projects still pinned to broken versions, and an honest "who else is working on this". |
-| **Will my dish miss?** | Next pass over a real SatNOGS station (presets) on a polar sky plot: the real track, the track stale data predicts, the beam and the error circle. A **0–30 day data-age slider** recomputes the verdict live. |
-| **What can't it do?** | Limits, next steps, how it was built, and the age of every data source. |
+| **The globe** | Every satellite in CelesTrak's active list (16,963), drawn to scale on a turning planet. The 1,192 with six-digit numbers (7.0%) are pink. Search by number or name, or pick one at random, to open a panel with the satellite's number in the new format (OMM) and the old one (TLE, Alpha-5), its live position, orbit, TLE and OMM, and how each library version reads it. **"See the sky as older software does"** makes the pink dots vanish. |
+| **How it works** | Three beats (catalog number → five slots → 100000 doesn't fit) with the overflow animation, plus a "type any catalog number" widget showing how each tool reads it. |
+| **The evidence** | Counts (1,357 six-digit objects in orbit, about 1 in 25; +75 a week; highest number), with a footnote reconciling the globe's 1,192 active satellites with the census's 1,187 payloads (5 docked to a station, 1 rocket body, 1 not in the active list). A tools table (can it read the number, does it use OMM, does it warn about old data, fixed yet), the "No error. Wrong satellite." callout, the full version matrix, verified incidents, what's still unsolved, why it matters, the optional GitHub **pin scan**, the per-library scorecard, a timeline, and who else is working on this (including how Blindspot differs from gpconf). |
+| **Your project** | **Is your project blind?** checks a pasted `requirements.txt`, `pyproject.toml` (PEP 621 and Poetry) or `package.json` in the browser, and records hand-tested tools with evidence. |
+| **Your dish** | Next pass over a real SatNOGS station on a polar sky plot, with antenna presets (default 3° dish). A **0–30 day data-age slider** (starting at 30 days) recomputes the verdict, and a close-up drawn to scale shows the beam, the error circle and where the satellite really is. |
+| **Limits** | Limits, next steps, how it was built, the age of every data source, and a glossary. |
 
 Every panel shows how old its data is (amber after 24 h, red when a download failed and an older copy is in use). `python -m blindspot export` writes a self-contained `docs/index.html` snapshot that works with no server or network, including a pre-computed pass.
 
@@ -86,12 +86,12 @@ python -m blindspot audit --target 100120 --rebuild-fixtures
 python -m blindspot pinscan
 
 # Record a hand test (Gpredict etc.): import the TLE shown in the audit, then record what happened
-python -m blindspot record-manual --tool Gpredict --version 2.3 --alpha5 wrong_id \
-    --omm unsupported --stale-warning no --evidence https://link-to-your-screenshot
+python -m blindspot record-manual --tool Gpredict --version 2.7 --alpha5 <result> \
+    --omm unsupported --stale-warning no --evidence-file shot.png   # copied to docs/evidence/
 
 ./demo.sh                            # scripted, offline demo (bash)
 ./demo.ps1                           # same demo in Windows PowerShell
-pytest                               # 85 tests (CI runs them on every push)
+pytest                               # 89 tests (CI runs them on every push)
 ```
 
 ### Environment variables (all optional)

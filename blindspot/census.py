@@ -63,6 +63,8 @@ def compute_census(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]]
         active_total = len(active_rows)
         active_source = "SATCAT operational-status codes"
 
+    reconciliation = _reconcile_active(satcat, gp_active, blind) if gp_active is not None else None
+
     newest = sorted(blind_regular, key=lambda row: int(row["NORAD_CAT_ID"]), reverse=True)[:12]
     return {
         "generated_at": iso_now(),
@@ -77,6 +79,7 @@ def compute_census(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]]
         "active_payloads_blind": active_blind,
         "active_payloads_total": active_total,
         "active_source": active_source,
+        "active_reconciliation": reconciliation,
         "highest_catalog_number": highest,
         "numbers_assigned_since_headline": assigned,
         "assigned_per_week": per_week,
@@ -91,6 +94,33 @@ def compute_census(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]]
             }
             for row in newest
         ],
+    }
+
+
+def _reconcile_active(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]],
+                      blind: list[dict[str, str]]) -> dict[str, Any]:
+    """Explain why CelesTrak's active six-digit count differs from the census's six-digit payload count.
+
+    The active list is CelesTrak's choice of working satellites; the census counts SATCAT objects that
+    orbit the Earth on their own. Docked spacecraft (SATCAT orbit centre = a space station) and the odd
+    non-payload in the active list account for the difference.
+    """
+    by_number = {int(row["NORAD_CAT_ID"]): row for row in satcat}
+    active_six = sorted(int(r["NORAD_CAT_ID"]) for r in gp_active
+                        if int(r["NORAD_CAT_ID"]) >= FIRST_SIX_DIGIT_NUMBER)
+    active_set = set(active_six)
+    by_type = Counter(TYPE_LABELS.get(by_number.get(n, {}).get("OBJECT_TYPE", ""), "Not in SATCAT")
+                      for n in active_six)
+    docked = [n for n in active_six if by_number.get(n, {}).get("OBJECT_TYPE") == "PAY"
+              and not by_number[n].get("DECAY_DATE") and not _in_orbit(by_number[n])]
+    census_payloads = [row for row in blind if row.get("OBJECT_TYPE") == "PAY"]
+    not_active = [int(row["NORAD_CAT_ID"]) for row in census_payloads if int(row["NORAD_CAT_ID"]) not in active_set]
+    return {
+        "active_six_digit": len(active_six),
+        "active_by_type": dict(by_type.most_common()),
+        "active_payloads_docked": len(docked),
+        "census_payloads": len(census_payloads),
+        "census_payloads_not_in_active_list": len(not_active),
     }
 
 

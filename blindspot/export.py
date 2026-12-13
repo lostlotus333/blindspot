@@ -20,7 +20,7 @@ from .sky import load_sky
 from .store import iso_now
 
 # The default station preset in the dashboard (SatNOGS station 2550, rounded to 0.1°).
-SAMPLE_STATION = (41.7, -111.8, 1382.0, 30.0, 10.0)
+SAMPLE_STATION = (41.7, -111.8, 1382.0, 3.0, 10.0)  # 3° dish, as in the dashboard default
 
 WEB_DIR = PROJECT_ROOT / "web"
 

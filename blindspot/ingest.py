@@ -79,13 +79,16 @@ def find_gp_record(settings: Settings, catnr: int, allow_fetch: bool = True) -> 
         for record in load_gp(active_path):
             if int(record["NORAD_CAT_ID"]) == catnr:
                 return record
+    satcat_path = settings.raw_dir / SATCAT_FILE
+    if satcat_path.exists() and catnr not in _catalog_numbers(satcat_path):
+        raise DataError(f"No orbit data for #{catnr}: that number isn't in the satellite catalog yet.")
     object_path = settings.raw_dir / f"gp_{catnr}.json"
     if allow_fetch:
         try:
             object_path = fetch_gp_object(settings, catnr).path
         except NoDataError as exc:
-            raise DataError(f"CelesTrak has no orbit data for catalog number {catnr}. "
-                            "It may have decayed, be restricted, or not exist yet.") from exc
+            raise DataError(f"No orbit data for #{catnr}. "
+                            "It may have re-entered, or its orbit may not be published.") from exc
         except FetchError:
             if not object_path.exists():
                 raise
@@ -93,4 +96,16 @@ def find_gp_record(settings: Settings, catnr: int, allow_fetch: bool = True) -> 
         records = load_gp(object_path)
         if records:
             return records[0]
-    raise DataError(f"No orbit data found for catalog number {catnr}. It may have decayed or be restricted.")
+    raise DataError(f"No orbit data for #{catnr}. It may have re-entered, or its orbit may not be published.")
+
+
+_CATALOG_CACHE: dict[str, Any] = {}
+
+
+def _catalog_numbers(path: Path) -> set[int]:
+    """Catalog numbers in the cached SATCAT, re-read only when the file changes."""
+    stamp = (str(path), path.stat().st_mtime)
+    if _CATALOG_CACHE.get("stamp") != stamp:
+        _CATALOG_CACHE["numbers"] = {int(row["NORAD_CAT_ID"]) for row in load_satcat(path)}
+        _CATALOG_CACHE["stamp"] = stamp
+    return _CATALOG_CACHE["numbers"]

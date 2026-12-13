@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .audit.libraries import LIBRARIES
-from .audit.manual import OUTCOMES, ManualResultError, record_manual
+from .audit.manual import OUTCOMES, ManualResultError, record_manual, save_evidence
 from .audit.matrix import run_audit
 from .census import run_census
 from .config import load_settings
@@ -52,7 +52,7 @@ def cmd_census(args, settings) -> int:
            f"(highest so far: {r['highest_catalog_number']})")
     _print(f"  By type: {', '.join(f'{k}: {v}' for k, v in r['blind_by_type'].items())}")
     _print(f"  Sky map: {sky['counts']['six_digit_shown']:,} six-digit and "
-           f"{sky['counts']['five_digit_shown']:,} sample five-digit satellites")
+           f"{sky['counts']['five_digit_shown']:,} five-digit satellites (every active one)")
     return 0
 
 
@@ -151,9 +151,13 @@ def cmd_pass(args, settings) -> int:
 
 def cmd_record_manual(args, settings) -> int:
     stale = {"yes": True, "no": False, "unknown": None}[args.stale_warning]
+    evidence = args.evidence or ""
+    if args.evidence_file:
+        evidence = save_evidence(Path(args.evidence_file), args.tool, args.version)
+        _print(f"Saved screenshot to docs/{evidence}")
     entry = record_manual(settings, {"tool": args.tool, "version": args.version, "alpha5": args.alpha5,
                                      "omm": args.omm, "stale_warning": stale,
-                                     "evidence_url": args.evidence or "", "notes": args.notes or ""})
+                                     "evidence_url": evidence, "notes": args.notes or ""})
     _print(f"Recorded {entry['tool']} {entry['version']}: {entry['verdict']}")
     return 0
 
@@ -222,7 +226,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--alpha5", required=True, choices=OUTCOMES)
     p.add_argument("--omm", default="not_tested", choices=OUTCOMES)
     p.add_argument("--stale-warning", default="unknown", choices=("yes", "no", "unknown"))
-    p.add_argument("--evidence", help="URL to a screenshot, issue or commit")
+    evidence = p.add_mutually_exclusive_group()
+    evidence.add_argument("--evidence", help="URL to a screenshot, issue or commit")
+    evidence.add_argument("--evidence-file", help="Path to a screenshot; copied into docs/evidence/")
     p.add_argument("--notes")
     p.set_defaults(func=cmd_record_manual)
 
