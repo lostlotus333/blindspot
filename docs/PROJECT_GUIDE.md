@@ -336,8 +336,8 @@ Runs entirely in the page; nothing is uploaded.
 
 ### 3.4 Navigation and pages
 
-* A fixed navbar: logo (home), **Explore, Evidence, Tools, Bookmarks, Glossary, About**, and the **Learner mode** switch on the right. Bookmarks shows a pink count when you have saved satellites. The bar gains a dark blurred background once you scroll. On phones it sits on two rows (logo and switch, then the links) and the link row scrolls sideways, keeping the current page's link in view.
-* **Each navbar item is its own page** (`#top`, `#evidence`, `#tools`, `#bookmarks`, `#glossary`, `#about`; no hash = Explore), so every page has its own link and the browser's back and forward buttons work. A link to something inside a page opens that page and scrolls to it: `#check` and `#dish` are the two halves of Tools; `#how`, `#limits`, `#next-steps`, `#built` and `#sources` are sections of About, each reachable from chips at the top of the page. Older links therefore still land in the right place, and an unknown hash opens Explore. Switching pages closes any open tooltip, fades the new page in, scrolls to the top (pressing the current page's link again also returns to its top), updates the tab title ("Tools · Blindspot"), underlines the current link and moves keyboard focus to the page heading for screen readers. The globe animation runs only while Explore is showing.
+* A fixed navbar: logo (home), **Explore, Evidence, Tools, Limits, Bookmarks, Glossary, About**, and the **Learner mode** switch on the right. Bookmarks shows a pink count when you have saved satellites. The bar gains a dark blurred background once you scroll. On phones it sits on two rows (logo and switch, then the links) and the link row scrolls sideways, keeping the current page's link in view.
+* **Each navbar item is its own page** (`#top`, `#evidence`, `#tools`, `#bookmarks`, `#glossary`, `#about`; no hash = Explore), so every page has its own link and the browser's back and forward buttons work. **Limits** (`#limits`) opens About scrolled to "What this can't do", so the limits are one click from anywhere; the navbar underlines Limits there and About elsewhere on that page. A link to something inside a page opens that page and scrolls to it: `#check` and `#dish` are the two halves of Tools; `#how`, `#limits`, `#next-steps`, `#built` and `#sources` are sections of About, each reachable from chips at the top of the page. Older links therefore still land in the right place, and an unknown hash opens Explore. Switching pages closes any open tooltip, fades the new page in, scrolls to the top (pressing the current page's link again also returns to its top), updates the tab title ("Tools · Blindspot"), underlines the current link and moves keyboard focus to the page heading for screen readers. The globe animation runs only while Explore is showing.
 * **Learner mode** (on by default, remembered in `localStorage` as `blindspot-learner`): every technical term on the site (TLE, OMM, Alpha-5, epoch, inclination, perigee, beamwidth, elevation and so on) is underlined with dots and explains itself in a small popover on hover, keyboard focus (terms are in the tab order) or tap. The popover is placed beside the term and kept inside the window, so it never covers the layout permanently; it closes on mouse-out, blur, Escape, scrolling or a page change. Switched off, terms read as plain text and leave the tab order. The same definitions are listed on the Glossary page.
 
 ### 3.5 Home: the full-Earth globe
@@ -385,11 +385,11 @@ Runs entirely in the page; nothing is uploaded.
   * plain scrolling scrolls the page;
   * hover shows a name tooltip; click or tap selects;
   * Escape deselects.
-* **Legend** (bottom left): "Older tools can see these 15,771", "Older tools can't see these 1,192", the link **See the sky as older software does**, and the 7.0% note.
-* **Legacy view:**
-  * the pink dots fade out;
-  * a banner says "**1,192 satellites just disappeared.** This is the sky in older software: they're missing from TLE files, or all labelled #0 by sgp4 ≤ 2.13. No error, no warning.";
-  * the link becomes "Show every satellite again".
+* **Legend** (bottom left): "Older tools can see these 15,771", "Older tools can't see these 1,192" (each says "hidden" while its dots are hidden), a three-way **view switch** and the 7.0% note.
+* **View switch:** **All** · **Six-digit only** · **As older software sees it**. The chosen button is marked (`aria-pressed`).
+  * **Six-digit only:** the white dots fade out and a note says "**Only the 1,192 six-digit satellites.** Every one was catalogued after 11 July 2026, as #100000 or higher: these are the ones older software can't see."
+  * **As older software sees it:** the pink dots fade out and a banner says "**1,192 satellites just disappeared.** This is the sky in older software: they're missing from TLE files, or all labelled #0 by sgp4 ≤ 2.13. No error, no warning."
+  * Selecting a satellite the current view hides (from search or a bookmark) switches back to All.
 * **Hint** (bottom right): "Drag to turn the planet · click any dot" and Pause/Play.
 
 **Selected-satellite panel.**
@@ -454,6 +454,11 @@ Bookmarked satellites that are on screen get a thin white ring, and the legend g
   * **Not run:** "Not measured yet", explaining what the scan counts and that those versions fail silently, with "Needs a GitHub token…" (live) or "Not included in this snapshot".
   * **Run:** the total number of public projects pinned to broken versions.
   * **Total below 10:** a fallback paragraph: few turned up where search can see, but those versions fail silently and private code isn't searchable.
+* **Here's the maths** (once the pin scan, scorecard and census have all run): four steps in a row (a column on phones), each a measured figure with its source:
+  1. last week's downloads of the libraries the pin scan checks (python-sgp4 + satellite.js = 776,517, from pypistats.org and npmjs.org; downloads include CI runs and mirrors, so they aren't people);
+  2. public projects still pinned below the fix (13 + 161 = 174, a lower bound);
+  3. objects in orbit those versions misread or can't load (1,357, about 75 more a week);
+  4. "Not counted": how many people run those projects. The chain stops there rather than guess.
 * **Projects still pinned to old versions** (only once the pin scan has run): one card per library with the count, files scanned out of files reported, the consequence and up to six example repositories with their pins.
 * **Library by library:** one card per library:
   * status ("Latest release fixed before the headline", "Partly fixed", "Fix merged, not released");

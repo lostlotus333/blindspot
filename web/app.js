@@ -978,7 +978,8 @@ function blindspotMain() {
     function drawPoints(front) {
       const margin = 12;
       // five-digit: small white squares, one path
-      ctx.fillStyle = `rgba(240,238,255,${front ? 0.85 : 0.35})`;
+      const fiveAlpha = objs.find((o) => !o.six)?.alpha ?? 1;
+      ctx.fillStyle = `rgba(240,238,255,${(front ? 0.85 : 0.35) * fiveAlpha})`;
       ctx.beginPath();
       for (let i = 0; i < objs.length; i += 1) {
         const o = objs[i];
@@ -999,7 +1000,7 @@ function blindspotMain() {
           const r = layer ? 1.4 : 2.8;
           ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TWO_PI);
         }
-        const a = objs.length && mode === "legacy" ? objs.find((o) => o.six)?.alpha ?? 1 : 1;
+        const a = objs.find((o) => o.six)?.alpha ?? 1;
         ctx.fillStyle = layer ? `rgba(255,95,184,${(front ? 1 : 0.45) * a})` : `rgba(255,95,184,${(front ? 0.16 : 0.06) * a})`;
         ctx.fill();
       }
@@ -1052,7 +1053,8 @@ function blindspotMain() {
         ctx.fillText(label, x + 10, y - 10);
       }
     }
-    const targetAlpha = (o) => (mode === "legacy" ? (o.six ? 0 : 1) : 1);
+    // Three views: "all", "six" (only six-digit numbers) and "legacy" (what older software sees: no six-digit numbers).
+    const targetAlpha = (o) => (mode === "legacy" ? (o.six ? 0 : 1) : mode === "six" ? (o.six ? 1 : 0) : 1);
 
     function drawFrame(now, still = false) {
       const dt = lastFrame ? clamp((now - lastFrame) / 1000, 0, 0.1) : 0;
@@ -1212,6 +1214,10 @@ function blindspotMain() {
         note.innerHTML = `<strong>${num(counts.six_digit_active)} satellites just disappeared.</strong> This is the sky in older software: they're missing from TLE files, or all labelled #0 by sgp4 ≤ 2.13. No error, no warning.`;
         note.hidden = false;
         if (selected >= 0 && objs[selected].six) deselect();
+      } else if (mode === "six") {
+        note.innerHTML = `<strong>Only the ${num(counts.six_digit_active)} six-digit satellites.</strong> Every one was catalogued after 11 July 2026, as #100000 or higher: these are the ones older software can't see.`;
+        note.hidden = false;
+        if (selected >= 0 && !objs[selected].six) deselect();
       } else {
         note.hidden = true;
       }
@@ -1239,13 +1245,15 @@ function blindspotMain() {
     // ---------- legend and panel ----------
     function renderLegend() {
       const pct = counts.active_total ? (counts.six_digit_active / counts.active_total) * 100 : 0;
+      const views = [["all", "All"], ["six", "Six-digit only"], ["legacy", "As older software sees it"]];
       $("#sky-legend").innerHTML = `
-        <div class="legend-row"><span class="dot dot--five"></span>Older tools can see these <b>${num(counts.five_digit_active)}</b></div>
+        <div class="legend-row"><span class="dot dot--five"></span>Older tools can see these <b>${mode === "six" ? "hidden" : num(counts.five_digit_active)}</b></div>
         <div class="legend-row"><span class="dot dot--six"></span>Older tools can't see these <b>${mode === "legacy" ? "hidden" : num(counts.six_digit_active)}</b></div>
-        <div class="legend-row"><button class="link-btn" type="button" id="legacy-toggle">${mode === "legacy" ? "Show every satellite again" : "See the sky as older software does"}</button></div>
+        <div class="view-switch" role="group" aria-label="Which satellites the globe shows">${views.map(([key, label]) =>
+          `<button type="button" class="view-switch__btn" data-view="${key}" aria-pressed="${mode === key}">${label}</button>`).join("")}</div>
         ${Bookmarks.numbers().length ? '<div class="legend-row"><span class="dot dot--ring"></span>Your bookmarks</div>' : ""}
         <div class="legend-note">Every satellite in CelesTrak's active list: ${num(pct, 1)}% have six-digit numbers.</div>`;
-      $("#legacy-toggle").addEventListener("click", () => setMode(mode === "legacy" ? "all" : "legacy"));
+      $$("[data-view]", $("#sky-legend")).forEach((btn) => btn.addEventListener("click", () => setMode(btn.dataset.view)));
     }
 
     // What a query is: a catalog number (OMM, or a zero-padded TLE field), an Alpha-5 TLE ID, a pasted TLE line,
@@ -1345,7 +1353,7 @@ function blindspotMain() {
     }
     function select(i, { flyTo = true } = {}) {
       if (i === undefined || i < 0 || i >= objs.length) return;
-      if (mode === "legacy" && objs[i].six) setMode("all");
+      if ((mode === "legacy" && objs[i].six) || (mode === "six" && !objs[i].six)) setMode("all");
       selected = i;
       layoutTarget = 1;
       hero.classList.add("is-exploring");
@@ -1955,6 +1963,37 @@ function blindspotMain() {
       </article>
       <article class="card fact">${pinFact}</article>`;
     balance(el);
+    renderReach();
+  }
+
+  // "Here's the maths": downloads -> pinned projects -> objects they miss -> people (not countable).
+  // Every step is a measured figure with its source; the chain stops where measurement stops.
+  function renderReach() {
+    const el = $("#reach");
+    const pinscan = DATA.pinscan, score = DATA.scorecard, census = DATA.census;
+    if (!pinscan || !score || !census) { el.hidden = true; return; }
+    const libs = pinscan.targets.map((t) => ({ t, lib: (score.libraries || []).find((l) => l.library === t.library) }))
+      .filter(({ lib }) => lib && lib.reach && Number.isFinite(lib.reach.downloads_last_week));
+    if (libs.length !== pinscan.targets.length) { el.hidden = true; return; }
+    const downloads = libs.reduce((sum, { lib }) => sum + lib.reach.downloads_last_week, 0);
+    const pins = pinTotal(pinscan);
+    const sources = [...new Set(libs.map(({ lib }) => lib.reach.downloads_source).filter(Boolean))];
+    el.hidden = false;
+    el.innerHTML = `<h3 class="h3">Here's the maths</h3>
+      <p class="sub__lede">How far the problem reaches, one measured step at a time.</p>
+      <ol class="reach">
+        <li class="card"><div class="fact__n">${num(downloads)}</div>
+          <p>downloads last week of ${esc(list(libs.map(({ lib, t }) => `${t.display_name} (${num(lib.reach.downloads_last_week)})`)))}, the libraries whose old versions misread six-digit satellites.</p>
+          <p class="src">${esc(list(sources))}, checked ${esc(niceDate(score.generated_at))}. Downloads include CI runs and mirrors, so they aren't people.</p></li>
+        <li class="card"><div class="fact__n">${num(pins)}</div>
+          <p>public GitHub projects still pin a version from before the fix (${esc(list(pinscan.targets.map((t) => `${num(t.repositories_pinned_below)} ${t.display_name}`)))}).</p>
+          <p class="src">GitHub code search, ${esc(niceDate(pinscan.generated_at))}. A lower bound: private code and lock files are invisible.</p></li>
+        <li class="card"><div class="fact__n">${num(census.blind_in_orbit)}</div>
+          <p>objects in orbit those versions misread or can't load, and about ${num(Math.round(census.assigned_per_week))} more every week.</p>
+          <p class="src">${link("https://celestrak.org/satcat/", "CelesTrak SATCAT")}, ${esc(niceDate((census.data_sources && census.data_sources.satcat && census.data_sources.satcat.fetched_at) || census.as_of_date))}.</p></li>
+        <li class="card reach__end"><div class="fact__n fact__n--muted">Not counted</div>
+          <p>how many people run those projects. We stop the chain here rather than guess: every pinned project is a place where a six-digit satellite comes out wrong or missing, with no error.</p></li>
+      </ol>`;
   }
 
   function renderPinscan() {
@@ -2075,8 +2114,8 @@ function blindspotMain() {
               <td>${esc(displayName(o.name))}</td><td class="mono">${esc(o.object_id)}</td><td>${esc(o.type)}</td><td>${esc(o.launch_date)}</td><td>${ownerHtml(o.owner)}</td></tr>`).join("")}
             </tbody></table></div><p class="note">Click a row for its TLE, OMM and how each library reads it.</p>` : '<p class="note">None yet.</p>'}
         </div>
-        <div class="card"><p class="eyebrow">What has six-digit numbers</p><div class="bars">
-          ${types.map(([label, n]) => `<div class="bar"><span>${esc(label)}</span><span class="bar__track"><span class="bar__fill" style="width:${(n / maxType) * 100}%"></span></span><span class="bar__n">${num(n)}</span></div>`).join("")}
+        <div class="card"><p class="eyebrow" id="types-title">What has six-digit numbers</p><div class="bars" role="list" aria-labelledby="types-title">
+          ${types.map(([label, n]) => `<div class="bar" role="listitem"><span>${esc(label)}</span><span class="bar__track" aria-hidden="true"><span class="bar__fill" style="width:${(n / maxType) * 100}%"></span></span><span class="bar__n">${num(n)}</span></div>`).join("")}
           </div><p class="note">Objects in orbit, from CelesTrak SATCAT.${c.blind_analyst_range ? ` Includes ${num(c.blind_analyst_range)} analyst objects (270000+).` : ""}</p></div>
       </div>`;
     watchScroll(el);
@@ -2401,7 +2440,7 @@ function blindspotMain() {
         const [x, y] = polar(-9, az);
         return `<text class="cardinal" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${t}</text>`;
       }).join("");
-      return `<svg class="skyplot" viewBox="0 0 ${SIZE} ${SIZE}" role="img" aria-labelledby="skyplot-title">
+      return `<svg class="skyplot" viewBox="0 0 ${SIZE} ${SIZE}" role="img" aria-labelledby="skyplot-title" aria-describedby="cu-text">
         <title id="skyplot-title">Sky above the station: the satellite's real path, and where stale data would point the antenna</title>
         <line class="axis" x1="${C}" y1="${C - R}" x2="${C}" y2="${C + R}"/><line class="axis" x1="${C - R}" y1="${C}" x2="${C + R}" y2="${C}"/>
         ${rings}${card}
@@ -2415,7 +2454,7 @@ function blindspotMain() {
     }
     // Close-up around the antenna's aim point, drawn to scale in degrees.
     function closeupSvg() {
-      return `<svg class="skyplot" viewBox="0 0 200 200" role="img" aria-labelledby="closeup-title">
+      return `<svg class="skyplot" viewBox="0 0 200 200" role="img" aria-labelledby="closeup-title" aria-describedby="cu-text cu-scale-text">
         <title id="closeup-title">Close-up: the antenna beam, the error circle and the real satellite, to scale</title>
         <rect x="0.5" y="0.5" width="199" height="199" class="zoom-box"/>
         <line class="axis" x1="100" y1="6" x2="100" y2="194"/><line class="axis" x1="6" y1="100" x2="194" y2="100"/>
@@ -2825,17 +2864,21 @@ function blindspotMain() {
         views.forEach((v) => { v.hidden = v !== view; v.classList.remove("is-entering"); });
         if (!REDUCED_MOTION && !first) { void view.offsetWidth; view.classList.add("is-entering"); }
         current = view;
-        const navLinks = $("#nav-links");
-        $$("a[href^='#']", navLinks).forEach((a) => {
-          const on = a.getAttribute("href") === `#${view.id}`;
-          a.classList.toggle("is-current", on);
-          // On phones the navbar scrolls sideways: keep the current page's link in sight.
-          if (on && navLinks.scrollWidth > navLinks.clientWidth) navLinks.scrollTo({ left: Math.max(a.offsetLeft - 16, 0) });
-        });
         document.title = view.id === HOME ? "Blindspot: what orbit software can no longer see" : `${view.dataset.title} · Blindspot`;
         // Tables measured while hidden were 0 wide: let them re-measure now the view is visible.
         window.dispatchEvent(new Event("blindspot:view"));
       }
+      // Underline the link for exactly this address if the navbar has one (Limits), else the page's link.
+      const navLinks = $("#nav-links");
+      const links = $$("a[href^='#']", navLinks);
+      const exact = links.find((a) => a.getAttribute("href") === `#${id}`);
+      links.forEach((a) => {
+        const on = exact ? a === exact : a.getAttribute("href") === `#${view.id}`;
+        a.classList.toggle("is-current", on);
+        if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+        // On phones the navbar scrolls sideways: keep the current page's link in sight.
+        if (on && navLinks.scrollWidth > navLinks.clientWidth) navLinks.scrollTo({ left: Math.max(a.offsetLeft - 16, 0) });
+      });
       Sky.setActive(view.id === HOME && !Gate.isOpen());
       if (el) {
         if (el.tagName === "DETAILS") el.open = true;
