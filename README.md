@@ -4,7 +4,7 @@
 
 > **After the headlines.** The five-digit catalog sequence ended at 69,999 (70000–99999 are reserved for temporary analyst IDs), so on 11 July 2026 the catalog jumped straight to **#100000**: SARAMAGO, a Portuguese payload. It was the first object whose number no longer fits the five-character field of the TLE format that public satellite tracking has used since the 1960s. CelesTrak now publishes six-digit objects only as OMM (JSON, XML, CSV, KVN), never as TLE. Blindspot measures what open-source orbit software still cannot see, tests which library versions fail and how, and shows where stale orbit data makes an antenna miss.
 >
-> **Key numbers** (CelesTrak data of 12 Dec 2026): **1,357** objects in orbit now have six-digit numbers (3.94% of 34,426), **1,192** of the 16,963 active satellites (7.0%), and about **75 more every week**. **174** public GitHub projects still pin a library version that misreads or can't load them.
+> **Key numbers** (CelesTrak data of 12 Dec 2026): **1,357** objects in orbit now have six-digit numbers (3.94% of 34,426), **1,192** of the 16,963 active satellites (7.0%), and about **75 more every week**. **174** public GitHub projects still pin an affected version: 13 on an sgp4 that silently mislabels them, 161 on a satellite.js that can't read OMM.
 >
 > **Live site:** https://lostlotus333.github.io/blindspot/ (opens in any browser, no install)
 
