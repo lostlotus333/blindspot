@@ -1,0 +1,174 @@
+{
+  "generated_at": "2026-12-13T08:23:17+00:00",
+  "targets": [
+    {
+      "library": "sgp4",
+      "display_name": "python-sgp4",
+      "query": "\"sgp4==\" filename:requirements.txt",
+      "first_good_version": "2.14",
+      "consequence": "versions before 2.14 have no Alpha-5 support; in our audit 2.12 and 2.13 report a six-digit satellite as catalog number 0, with no error",
+      "files_reported_by_github": 1384,
+      "files_scanned": 500,
+      "repositories_pinned_below": 13,
+      "examples": [
+        {
+          "repo": "AdamJayne/HackASatSolutions",
+          "file": "TrackTheSat/requirements.txt",
+          "url": "https://github.com/AdamJayne/HackASatSolutions/blob/c7765499a3fc62d436ac9b67c04ec9f481ec97bd/TrackTheSat/requirements.txt",
+          "pinned": "2.10"
+        },
+        {
+          "repo": "alainmuls/pyRTKLib",
+          "file": "requirements.txt",
+          "url": "https://github.com/alainmuls/pyRTKLib/blob/4d9a89c9e3756049f797f441c3d7973e3c6c33d9/requirements.txt",
+          "pinned": "2.11"
+        },
+        {
+          "repo": "amanchokshi/EMBERS",
+          "file": "requirements.txt",
+          "url": "https://github.com/amanchokshi/EMBERS/blob/bb4d82c34e27b2de9cbc07cdaaa0879e65d2045e/requirements.txt",
+          "pinned": "2.12"
+        },
+        {
+          "repo": "champcas/py-rtklib",
+          "file": "requirements.txt",
+          "url": "https://github.com/champcas/py-rtklib/blob/4d9a89c9e3756049f797f441c3d7973e3c6c33d9/requirements.txt",
+          "pinned": "2.11"
+        },
+        {
+          "repo": "cisprague/Spacecraft_Testbed",
+          "file": "requirements.txt",
+          "url": "https://github.com/cisprague/Spacecraft_Testbed/blob/6cb353c451f69b39d0e1fb1f66c9ceae6a4cb5e6/requirements.txt",
+          "pinned": "1.4"
+        },
+        {
+          "repo": "G-Street/is-mercury-in-retrograde",
+          "file": "requirements.txt",
+          "url": "https://github.com/G-Street/is-mercury-in-retrograde/blob/08501979d30bbeaba34bdb231fbab1503f7f47e4/requirements.txt",
+          "pinned": "2.4"
+        },
+        {
+          "repo": "Johnny-Foreigner/predicting_purchases",
+          "file": "data_exploration/exploratory/requirements.txt",
+          "url": "https://github.com/Johnny-Foreigner/predicting_purchases/blob/daaa6f4fc396a8612f1357bc4fd1aa82c54ad3c3/data_exploration/exploratory/requirements.txt",
+          "pinned": "2.13"
+        },
+        {
+          "repo": "mjip/trashgazing",
+          "file": "requirements.txt",
+          "url": "https://github.com/mjip/trashgazing/blob/dcfc63b89c253bad6397629c587961d111399746/requirements.txt",
+          "pinned": "1.4"
+        },
+        {
+          "repo": "sandeshbhatjr/energy-prediction",
+          "file": "backend/requirements.txt",
+          "url": "https://github.com/sandeshbhatjr/energy-prediction/blob/52139fb02bff09ded105feb1278f51414646693f/backend/requirements.txt",
+          "pinned": "2.4"
+        },
+        {
+          "repo": "skyfielders/astronomy-notebooks",
+          "file": "requirements.txt",
+          "url": "https://github.com/skyfielders/astronomy-notebooks/blob/da6dc021f6cec1d9d035caa87aae9ab25b78415c/requirements.txt",
+          "pinned": "2.7"
+        },
+        {
+          "repo": "TJREVERB/pfs",
+          "file": "requirements.txt",
+          "url": "https://github.com/TJREVERB/pfs/blob/cef064356bd2fe057e1e9408a510e1bf604c46d9/requirements.txt",
+          "pinned": "1.4"
+        },
+        {
+          "repo": "ujohn33/GEP-forecasts",
+          "file": "wandb/run-20210427_105722-2wqneyo3/files/requirements.txt",
+          "url": "https://github.com/ujohn33/GEP-forecasts/blob/fea4fddf10a2d5c0cf1e47659aef72bd49a7e232/wandb/run-20210427_105722-2wqneyo3/files/requirements.txt",
+          "pinned": "2.12"
+        }
+      ]
+    },
+    {
+      "library": "satellite.js",
+      "display_name": "satellite.js",
+      "query": "\"satellite.js\" filename:package.json",
+      "first_good_version": "6.0.0",
+      "consequence": "versions before 6.0 cannot read OMM, so six-digit satellites load only from Alpha-5 TLEs, and their catalog number stays as text such as 'A0000'",
+      "files_reported_by_github": 2044,
+      "files_scanned": 500,
+      "repositories_pinned_below": 161,
+      "examples": [
+        {
+          "repo": "3sannasia/Satellite-Signal-Sentry",
+          "file": "cesium-project/package.json",
+          "url": "https://github.com/3sannasia/Satellite-Signal-Sentry/blob/235ba4469594be74e2f1e4582ea1170444034a0e/cesium-project/package.json",
+          "pinned": "^5.0.0"
+        },
+        {
+          "repo": "abdullahmohammed1234/AstraShield",
+          "file": "server/package.json",
+          "url": "https://github.com/abdullahmohammed1234/AstraShield/blob/549fe37a3a2dc402e5e78e01bb475af441310395/server/package.json",
+          "pinned": "^5.0.0"
+        },
+        {
+          "repo": "AGJZ/Ephemeris-SOOP",
+          "file": "package.json",
+          "url": "https://github.com/AGJZ/Ephemeris-SOOP/blob/1d6753ea9ad300c74543f22b8d74d8b4470926fe/package.json",
+          "pinned": "^4.1.4"
+        },
+        {
+          "repo": "ahuman1684/OrbitWatch",
+          "file": "package.json",
+          "url": "https://github.com/ahuman1684/OrbitWatch/blob/b7f8dc0a1251778a6d7341c8f7f74354c71004f4/package.json",
+          "pinned": "^5.0.0"
+        },
+        {
+          "repo": "AlexRogalskiy/satellite",
+          "file": "package.json",
+          "url": "https://github.com/AlexRogalskiy/satellite/blob/531ff2ea4273c7ab3ff333a6f223a38550a80154/package.json",
+          "pinned": "^4.0.0"
+        },
+        {
+          "repo": "ananyamehrotra/Astraeus",
+          "file": "frontend/package.json",
+          "url": "https://github.com/ananyamehrotra/Astraeus/blob/9f0ddce73bdf735915a4c83002fc44c1891eb29b/frontend/package.json",
+          "pinned": "^5.0.0"
+        },
+        {
+          "repo": "ananyamehrotra/Astraeus_Final",
+          "file": "frontend/package.json",
+          "url": "https://github.com/ananyamehrotra/Astraeus_Final/blob/62ae982a4e400bbd3338a7661e7b6ebf8a5b44aa/frontend/package.json",
+          "pinned": "^5.0.0"
+        },
+        {
+          "repo": "AnkitJha04/AstroView",
+          "file": "package.json",
+          "url": "https://github.com/AnkitJha04/AstroView/blob/a9677a342b4fb43d46398bd114b486789d4c37f6/package.json",
+          "pinned": "^4.1.4"
+        },
+        {
+          "repo": "anmol02singh/OOCAA-UI",
+          "file": "package.json",
+          "url": "https://github.com/anmol02singh/OOCAA-UI/blob/2fa7a79c3712f20d292e3efd2cd76ad230fa3c22/package.json",
+          "pinned": "^5.0.0"
+        },
+        {
+          "repo": "AnujR17/india-in-orbit",
+          "file": "package.json",
+          "url": "https://github.com/AnujR17/india-in-orbit/blob/509c4ac5409aca95ade3b2548dcc60a31ab8c161/package.json",
+          "pinned": "^4.1.4"
+        },
+        {
+          "repo": "apsisspace/app",
+          "file": "package.json",
+          "url": "https://github.com/apsisspace/app/blob/c4b7b4c24e8c2ae2528b71a3666647c4187a224a/package.json",
+          "pinned": "^5.0.0"
+        },
+        {
+          "repo": "arsenjan12/Lexi-Space-Co.",
+          "file": "package.json",
+          "url": "https://github.com/arsenjan12/Lexi-Space-Co./blob/87c8a6ad7b5224dc3d86701fe0ba6ab52ef8c57b/package.json",
+          "pinned": "5.0.0"
+        }
+      ]
+    }
+  ],
+  "method": "GitHub code search, first 5 pages per query; forks excluded; a repository counts once. GitHub search is approximate and capped, so this is a lower bound for the files GitHub returned, not a count of all software."
+}
