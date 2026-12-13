@@ -1,1 +1,13 @@
-[]
+[
+  {
+    "tool": "Gpredict",
+    "version": "2.7",
+    "alpha5": "unsupported",
+    "omm": "not_tested",
+    "stale_warning": null,
+    "evidence_url": "evidence/gpredict-2.7.png",
+    "notes": "Edit > Update TLE data > From local files with SARAMAGO's Alpha-5 TLE (A0000), 'Add new satellites to local database' on: 0 updated, 1 skipped, 0 new. No error shown; the satellite is silently left out. Control: the ISS TLE in the same format updated normally (1 updated, 0 skipped).",
+    "verdict": "blind",
+    "recorded_at": "2026-12-13T08:37:55+00:00"
+  }
+]

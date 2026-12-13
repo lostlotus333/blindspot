@@ -1302,6 +1302,14 @@ function blindspotMain() {
   const VERDICT = { sees: ["Works", "good"], partial: ["Partly", "partial"], blind: ["Silently wrong", "bad"], harness_error: ["Harness error", "neutral"] };
   const CHECK = { pass: ["pass", "good"], raw_id: ["raw ID", "partial"], wrong_id: ["wrong ID", "bad"], bad_orbit: ["bad orbit", "bad"],
                   crash: ["crash", "error"], unsupported: ["unsupported", "neutral"], not_tested: ["not tested", "neutral"] };
+  // "blind" covers three different failures; name the one that happened.
+  function verdictLabel(verdict, alpha5) {
+    if (verdict === "blind") {
+      if (alpha5 === "crash") return ["Fails with an error", "error"];
+      if (alpha5 === "unsupported") return ["Skips it, no error", "bad"];
+    }
+    return VERDICT[verdict] || [verdict, "neutral"];
+  }
   const checkPill = (value) => pill(...(CHECK[value] || [value, "neutral"]));
   // Short, plain status for each scorecard state, and the colour it carries.
   const STATUS_LABEL = {
@@ -1387,7 +1395,7 @@ function blindspotMain() {
   }
   function manualCell(value) {
     return { pass: st("good", "Yes"), raw_id: st("partial", "Only as text"), wrong_id: st("bad", "Silently wrong"), bad_orbit: st("bad", "Wrong orbit"),
-             crash: st("error", "Shows an error"), unsupported: st("none", "No"), not_tested: st("none", "Not tested yet") }[value] || st("none", esc(value));
+             crash: st("error", "Shows an error"), unsupported: st("bad", "No: skipped without an error"), not_tested: st("none", "Not tested yet") }[value] || st("none", esc(value));
   }
   function ommCell(row) {
     const latest = row.runs[row.runs.length - 1];
@@ -1425,7 +1433,7 @@ function blindspotMain() {
       <div class="table-wrap"><table class="tools">
         <thead><tr><th>Tool</th><th>Can it read the number?</th><th>Does it use the new format?</th><th>Does it warn if data is old?</th><th>Fixed yet?</th></tr></thead>
         <tbody>${html}</tbody></table></div>
-      <div class="tools-legend">${st("good", "Works")}${st("partial", "Partly")}${st("error", "Shows an error")}${st("bad", "Silently wrong")}${st("none", "Not tested")}
+      <div class="tools-legend">${st("good", "Works")}${st("partial", "Partly")}${st("error", "Shows an error")}${st("bad", "Silently wrong or skipped")}${st("none", "Not tested")}
         <span class="note">Every tested version is in the full matrix below.</span></div>`;
     watchScroll(el);
 
@@ -1507,7 +1515,7 @@ function blindspotMain() {
         const r = run.result;
         const sgp4 = run.library === "skyfield" && run.versions ? run.versions.sgp4 : null;
         return `<tr><td class="mono">${esc(run.version)}${sgp4 ? `<span class="sub-line">with sgp4 ${esc(sgp4)}</span>` : ""}</td>
-          <td>${pill(...(VERDICT[r.verdict] || [r.verdict, "neutral"]))}</td>
+          <td>${pill(...verdictLabel(r.verdict, r.alpha5))}</td>
           <td>${checkPill(r.alpha5)}${r.alpha5 === "wrong_id" ? `<span class="sub-line pink">reported #${esc(r.alpha5_satnum_seen)}</span>` : ""}</td>
           <td>${checkPill(r.omm)}</td><td>${esc(r.summary)}</td></tr>`;
       }).join("")).join("");
@@ -1529,7 +1537,7 @@ function blindspotMain() {
   }
   const MANUAL_OUTCOME = {
     pass: "it read the satellite correctly", raw_id: "it kept the catalog number as text", wrong_id: "it showed a different satellite number, with no error",
-    bad_orbit: "the orbit came out wrong", crash: "it showed an error", unsupported: "it couldn't load the TLE at all", not_tested: "the result wasn't recorded",
+    bad_orbit: "the orbit came out wrong", crash: "it showed an error", unsupported: "it skipped the satellite without showing any error", not_tested: "the result wasn't recorded",
   };
   function gpredictText() {
     const m = gpredictManual();
@@ -1758,7 +1766,7 @@ function blindspotMain() {
     const options = Object.keys(CHECK).map((k) => `<option value="${k}">${esc(CHECK[k][0])}</option>`).join("");
     const table = entries.length ? `<div class="table-wrap"><table><thead><tr><th>Tool</th><th>Version</th><th>Verdict</th>
       <th>Alpha-5</th><th>OMM</th><th>Stale warning</th><th>Evidence</th>${CAN_ACT ? "<th></th>" : ""}</tr></thead><tbody>
-      ${entries.map((m) => `<tr><td>${esc(m.tool)}</td><td class="mono">${esc(m.version)}</td><td>${pill(...(VERDICT[m.verdict] || [m.verdict, "neutral"]))}</td>
+      ${entries.map((m) => `<tr><td>${esc(m.tool)}</td><td class="mono">${esc(m.version)}</td><td>${pill(...verdictLabel(m.verdict, m.alpha5))}</td>
         <td>${checkPill(m.alpha5)}</td><td>${checkPill(m.omm)}</td>
         <td>${m.stale_warning === null || m.stale_warning === undefined ? pill("unknown", "neutral") : m.stale_warning ? pill("warns", "good") : pill("silent", "bad")}</td>
         <td>${m.evidence_url ? `<a href="${esc(m.evidence_url)}" target="_blank" rel="noopener">${/\.(png|jpe?g|webp|gif)$/i.test(m.evidence_url) ? "screenshot" : "link"}</a>` : "—"}${m.notes ? `<span class="sub-line">${esc(m.notes)}</span>` : ""}</td>
