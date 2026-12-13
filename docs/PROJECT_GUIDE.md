@@ -545,7 +545,7 @@ The dependency checker (section 2.17):
 
 * **Footer:** "Not a collision-avoidance tool. Data: CelesTrak (Dr T.S. Kelso), PyPI, npm and GitHub.", plus:
   * live: "Data as of 12 Dec 2026.";
-  * snapshot: "Offline snapshot exported …".
+  * snapshot: "Saved copy from 13 Dec 2026, 11:54 UTC. To check passes over your own station, run the dashboard locally." (the export time; each data source keeps its own date on the page).
 * **Modes:**
   * **live** (everything works);
   * **read-only server** (a banner; no downloads, re-tests or edits);

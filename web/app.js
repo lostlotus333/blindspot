@@ -2935,7 +2935,7 @@ function blindspotMain() {
     if (!LIVE) {
       const banner = $("#mode-banner");
       banner.hidden = false;
-      banner.textContent = `Offline snapshot exported ${utc(SNAPSHOT.exported_at)}. Everything works without a server; only new pointing checks need one.`;
+      banner.textContent = `Saved copy from ${niceDate(SNAPSHOT.exported_at)}, ${String(SNAPSHOT.exported_at).slice(11, 16)} UTC. To check passes over your own station, run the dashboard locally.`;
     }
     Dish.init();
     bindNav();
