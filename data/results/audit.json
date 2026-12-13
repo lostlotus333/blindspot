@@ -74,8 +74,8 @@
         "omm": "pass",
         "stale_warning": false,
         "silent_failure": true,
-        "verdict": "sees",
-        "summary": "Loads six-digit objects via OMM only",
+        "verdict": "partial",
+        "summary": "Loads six-digit objects via OMM, but reads Alpha-5 TLEs wrongly without any error",
         "alpha5_satnum_seen": 0,
         "alpha5_error_km": null
       },
@@ -451,8 +451,8 @@
         "omm": "pass",
         "stale_warning": false,
         "silent_failure": false,
-        "verdict": "sees",
-        "summary": "Loads six-digit objects via OMM; Alpha-5 TLEs keep the raw ID 'A0000', so apps must decode it",
+        "verdict": "partial",
+        "summary": "Loads six-digit objects via OMM, but Alpha-5 TLEs keep the raw ID 'A0000', so lookups by number break unless the app decodes it",
         "alpha5_satnum_seen": "A0000",
         "alpha5_error_km": 0.0023772917032766536
       },
@@ -499,8 +499,8 @@
         "omm": "pass",
         "stale_warning": false,
         "silent_failure": false,
-        "verdict": "sees",
-        "summary": "Loads six-digit objects via OMM; Alpha-5 TLEs keep the raw ID 'A0000', so apps must decode it",
+        "verdict": "partial",
+        "summary": "Loads six-digit objects via OMM, but Alpha-5 TLEs keep the raw ID 'A0000', so lookups by number break unless the app decodes it",
         "alpha5_satnum_seen": "A0000",
         "alpha5_error_km": 0.0023772917032766536
       },
