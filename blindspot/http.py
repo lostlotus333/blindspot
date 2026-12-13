@@ -49,10 +49,12 @@ def _meta_path(path: Path) -> Path:
 
 
 def cache_info(path: Path) -> dict[str, Any] | None:
+    """Download metadata plus `stale`: True when the latest download attempt failed and an older copy is in use."""
     meta = read_json(_meta_path(path))
     if meta is None or not path.exists():
         return None
-    return meta
+    failed = meta.get("last_failed_at")
+    return {**meta, "stale": bool(failed and failed > meta.get("fetched_at", ""))}
 
 
 def fetch_cached(settings: Settings, url: str, filename: str, *, force: bool = False,
@@ -96,6 +98,9 @@ def fetch_cached(settings: Settings, url: str, filename: str, *, force: bool = F
     except (httpx.HTTPError, FetchError) as exc:
         if meta and path.exists():
             fetched_at = datetime.fromisoformat(meta["fetched_at"])
+            # Remember the failure so the dashboard can say the data is an older fallback copy.
+            write_json(meta_path, {**meta, "last_failed_at": now.isoformat(timespec="seconds"),
+                                   "last_error": str(exc)[:300]})
             return CachedFile(path, url, fetched_at, from_cache=True, stale=True)
         if isinstance(exc, FetchError):
             raise

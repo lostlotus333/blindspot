@@ -27,7 +27,16 @@ SKY_FIELDS = (
     "catalog_number", "name", "object_id", "alpha5", "type", "owner", "launch_date",
     "epoch", "mean_motion", "eccentricity", "inclination", "ra_of_asc_node", "arg_of_pericenter",
     "mean_anomaly", "apogee_km", "perigee_km", "period_min",
+    # The rest are only needed to rebuild the object's TLE in the browser (object details panel).
+    "bstar", "mean_motion_dot", "mean_motion_ddot", "element_set_no", "rev_at_epoch",
 )
+
+
+def _number(record: dict[str, Any], key: str, default: float = 0.0) -> float:
+    try:
+        return float(record.get(key, default))
+    except (TypeError, ValueError):
+        return default
 
 
 def _float_or_none(value: str | None) -> float | None:
@@ -66,6 +75,8 @@ def _row(record: dict[str, Any], satcat_row: dict[str, str] | None) -> list[Any]
         TYPE_LABELS.get(info.get("OBJECT_TYPE", ""), "Unknown"), info.get("OWNER", ""), info.get("LAUNCH_DATE", ""),
         epoch, *elements,
         _float_or_none(info.get("APOGEE")), _float_or_none(info.get("PERIGEE")), _float_or_none(info.get("PERIOD")),
+        _number(record, "BSTAR"), _number(record, "MEAN_MOTION_DOT"), _number(record, "MEAN_MOTION_DDOT"),
+        int(_number(record, "ELEMENT_SET_NO", 999)), int(_number(record, "REV_AT_EPOCH")),
     ]
 
 
@@ -123,6 +134,7 @@ def library_views(audit: dict[str, Any] | None) -> list[dict[str, Any]]:
             "version": run.get("version"), "verdict": result.get("verdict"),
             "alpha5": result.get("alpha5"), "omm": result.get("omm"),
             "seen_id": result.get("alpha5_satnum_seen"), "silent_failure": bool(result.get("silent_failure")),
+            "stale_warning": bool(result.get("stale_warning")), "paired": run.get("paired") or {},
         })
     return list(groups.values())
 

@@ -15,8 +15,12 @@ from .audit.matrix import load_audit
 from .census import load_census
 from .config import HEADLINE_DATE, PROJECT_ROOT, Settings
 from .scorecard import load_scorecard
+from .pinscan import load_pinscan
 from .sky import load_sky
 from .store import iso_now
+
+# The default station preset in the dashboard (SatNOGS station 2550, rounded to 0.1°).
+SAMPLE_STATION = (41.7, -111.8, 1382.0, 30.0, 10.0)
 
 WEB_DIR = PROJECT_ROOT / "web"
 
@@ -35,7 +39,19 @@ def build_snapshot(settings: Settings) -> dict:
         audit["manual"] = load_manual(settings)
         audit["libraries"] = [lib.__dict__ for lib in LIBRARIES]
     return {"exported_at": iso_now(), "headline_date": HEADLINE_DATE.isoformat(),
-            "census": census, "audit": audit, "scorecard": load_scorecard(settings), "sky": sky}
+            "census": census, "audit": audit, "scorecard": load_scorecard(settings), "sky": sky,
+            "pinscan": load_pinscan(settings), "sample_pass": sample_pass(settings)}
+
+
+def sample_pass(settings: Settings) -> dict | None:
+    """A pointing check for #100000 over the default station, so the offline page can show the sky plot."""
+    from .passcheck import PassCheckError, Station, check_pass_for_catalog_number
+    from .ingest import DataError
+    try:
+        return check_pass_for_catalog_number(settings, 100_000, Station(*SAMPLE_STATION),
+                                             search_hours=48.0, allow_fetch=False)
+    except (PassCheckError, DataError, OSError, KeyError, ValueError):
+        return None
 
 
 def export_static(settings: Settings, output: Path | None = None) -> Path:

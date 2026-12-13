@@ -11,14 +11,16 @@ from typing import Any, Callable, Iterable
 
 from ..config import Settings
 from ..fixtures import load_fixtures
+from ..http import FetchError, get_json
 from ..store import iso_now, read_json, write_json
-from .libraries import Library, automated_libraries, get_library
+from .libraries import LIBRARIES, Library, automated_libraries, get_library, is_final_release, version_key
 
 PROBES_DIR = Path(__file__).resolve().parent / "probes"
 INSTALL_TIMEOUT_S = 600
 PROBE_TIMEOUT_S = 180
 
 Log = Callable[[str], None]
+Progress = Callable[[int, int, str], None]
 
 
 def _noop(_message: str) -> None:
@@ -34,21 +36,63 @@ def _env_dir(settings: Settings, library: Library, version: str) -> Path:
     return settings.envs_dir / library.ecosystem / f"{safe}-{version}"
 
 
-def _install(settings: Settings, library: Library, version: str, log: Log) -> Path:
+def _pypi_release_dates(settings: Settings, package: str) -> dict[str, str]:
+    data = get_json(settings, f"https://pypi.org/pypi/{package}/json")
+    dates = {}
+    for version, files in (data.get("releases") or {}).items():
+        uploads = [f.get("upload_time_iso_8601") for f in files if f.get("upload_time_iso_8601")]
+        if uploads:
+            dates[version] = min(uploads)
+    return dates
+
+
+def paired_version(settings: Settings, library: Library, version: str) -> str:
+    """The newest final release of `library.paired_with` published before `library` `version`."""
+    try:
+        released = _pypi_release_dates(settings, library.package).get(version)
+        candidates = _pypi_release_dates(settings, library.paired_with or "")
+    except FetchError as exc:
+        raise InstallError(f"Could not look up release dates on PyPI to pair {library.paired_with}: {exc}") from exc
+    if not released:
+        raise InstallError(f"PyPI has no release date for {library.package} {version}")
+    eligible = [v for v, when in candidates.items() if is_final_release(v) and when <= released]
+    if not eligible:
+        raise InstallError(f"No {library.paired_with} release predates {library.package} {version}")
+    return max(eligible, key=version_key)
+
+
+def _read_marker(marker: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}  # markers from older versions are a bare timestamp
+
+
+def _install(settings: Settings, library: Library, version: str, log: Log) -> tuple[Path, dict[str, str]]:
+    """Install one library version in its own folder. Returns the folder and any paired dependency versions."""
     target = _env_dir(settings, library, version)
     marker = target / ".blindspot-installed"
     # The marker alone is not enough: copying a project often drops node_modules but keeps the marker.
     package_dir = (target / "node_modules" / library.package if library.ecosystem == "npm"
                    else target / library.package.replace("-", "_"))
     if marker.exists() and package_dir.exists():
-        return target
+        paired = _read_marker(marker).get("paired") or {}
+        if not library.paired_with or (paired.get(library.paired_with) and (target / library.paired_with).exists()):
+            return target, paired
     if target.exists():
-        shutil.rmtree(target)  # remove a half-finished install
+        shutil.rmtree(target)  # remove a half-finished or outdated install
     target.mkdir(parents=True)
+    paired = {}
+    if library.paired_with:
+        paired[library.paired_with] = paired_version(settings, library, version)
+        log(f"Pairing {library.package} {version} with {library.paired_with} {paired[library.paired_with]} "
+            "(the newest release before it)")
     log(f"Installing {library.package}=={version} into an isolated folder…")
     if library.ecosystem == "pypi":
         cmd = [sys.executable, "-m", "pip", "install", "--no-deps", "--disable-pip-version-check",
-               "--quiet", "--target", str(target), f"{library.package}=={version}"]
+               "--quiet", "--target", str(target), f"{library.package}=={version}",
+               *(f"{name}=={pinned}" for name, pinned in paired.items())]
     elif library.ecosystem == "npm":
         npm = shutil.which("npm")
         if npm is None:
@@ -66,8 +110,8 @@ def _install(settings: Settings, library: Library, version: str, log: Log) -> Pa
         shutil.rmtree(target, ignore_errors=True)
         detail = (completed.stderr or completed.stdout).strip().splitlines()[-3:]
         raise InstallError("Install failed: " + " | ".join(detail))
-    marker.write_text(iso_now(), encoding="utf-8")
-    return target
+    marker.write_text(json.dumps({"installed_at": iso_now(), "paired": paired}), encoding="utf-8")
+    return target, paired
 
 
 def _run_probe(settings: Settings, library: Library, install_dir: Path) -> dict[str, Any]:
@@ -134,10 +178,13 @@ def classify_run(report: dict[str, Any], fixtures: dict[str, Any]) -> dict[str, 
         verdict = "sees"
         summary = "Loads six-digit objects from Alpha-5 TLEs with the correct catalog number"
     elif omm == "pass":
-        verdict = "sees"
-        summary = ("Loads six-digit objects via OMM; Alpha-5 TLEs keep the raw ID "
-                   f"'{raw_id}', so apps must decode it" if alpha5 == "raw_id"
-                   else "Loads six-digit objects via OMM only")
+        # OMM works, but the TLE path most apps still use does not: only partly fixed.
+        verdict = "partial"
+        summary = (f"Loads six-digit objects via OMM, but Alpha-5 TLEs keep the raw ID '{raw_id}', "
+                   "so lookups by number break unless the app decodes it" if alpha5 == "raw_id"
+                   else "Loads six-digit objects via OMM, but reads Alpha-5 TLEs wrongly without any error"
+                   if alpha5 in ("wrong_id", "bad_orbit")
+                   else "Loads six-digit objects via OMM only; Alpha-5 TLEs fail")
     elif alpha5 == "raw_id":
         verdict = "partial"
         summary = (f"Orbit is correct, but the catalog number stays as '{raw_id}'. "
@@ -158,40 +205,55 @@ def classify_run(report: dict[str, Any], fixtures: dict[str, Any]) -> dict[str, 
 
 def run_audit(settings: Settings, library_keys: Iterable[str] | None = None,
               versions: dict[str, list[str]] | None = None, log: Log = _noop,
-              save: bool = True) -> dict[str, Any]:
+              save: bool = True, progress: Progress | None = None) -> dict[str, Any]:
     fixtures = load_fixtures(settings)
+    library_keys = list(library_keys or [])
     libraries = [get_library(key) for key in library_keys] if library_keys else automated_libraries()
+    plan = [(library, version) for library in libraries if library.ecosystem != "manual"
+            for version in (versions or {}).get(library.key) or library.versions]
     runs = []
-    for library in libraries:
-        if library.ecosystem == "manual":
-            continue
-        for version in (versions or {}).get(library.key) or library.versions:
-            run: dict[str, Any] = {"library": library.key, "display_name": library.display_name,
-                                   "ecosystem": library.ecosystem, "version": version}
-            try:
-                install_dir = _install(settings, library, version, log)
-                log(f"Probing {library.display_name} {version}…")
-                report = _run_probe(settings, library, install_dir)
-                if "fatal" in report:
-                    run.update(status="probe_failed", error=report["fatal"])
-                else:
-                    run.update(status="ok", versions=report.get("versions", {}),
-                               result=classify_run(report, fixtures), raw=report["checks"])
-            except InstallError as exc:
-                run.update(status="install_failed", error=str(exc))
-            log(f"{library.display_name} {version}: "
-                f"{run.get('result', {}).get('verdict', run['status'])}")
-            runs.append(run)
+    for index, (library, version) in enumerate(plan):
+        if progress:
+            progress(index, len(plan), f"{library.display_name} {version}")
+        run: dict[str, Any] = {"library": library.key, "display_name": library.display_name,
+                               "ecosystem": library.ecosystem, "version": version}
+        try:
+            install_dir, paired = _install(settings, library, version, log)
+            if paired:
+                run["paired"] = paired
+            log(f"Probing {library.display_name} {version}…")
+            report = _run_probe(settings, library, install_dir)
+            if "fatal" in report:
+                run.update(status="probe_failed", error=report["fatal"])
+            else:
+                run.update(status="ok", versions=report.get("versions", {}),
+                           result=classify_run(report, fixtures), raw=report["checks"])
+        except InstallError as exc:
+            run.update(status="install_failed", error=str(exc))
+        log(f"{library.display_name} {version}: "
+            f"{run.get('result', {}).get('verdict', run['status'])}")
+        runs.append(run)
+    if progress:
+        progress(len(plan), len(plan), "done")
 
     result = {
         "generated_at": iso_now(),
         "target": {key: fixtures["target"][key] for key in ("catalog_number", "name", "epoch")},
         "target_tle": fixtures["target"]["tle"],
         "control": {key: fixtures["control"][key] for key in ("catalog_number", "name")},
+        "position_tolerance_km": float(fixtures.get("position_tolerance_km", 5.0)),
         "runs": runs,
         "environment": {"python": sys.version.split()[0], "node": _node_version()},
     }
     if save:
+        previous = read_json(settings.results_dir / "audit.json")
+        if library_keys and previous and previous.get("target", {}).get("catalog_number") == \
+                result["target"]["catalog_number"]:
+            # Re-testing some libraries keeps the other libraries' results for the same target.
+            kept = [r for r in previous.get("runs", []) if r.get("library") not in library_keys]
+            order = {lib.key: i for i, lib in enumerate(LIBRARIES)}
+            result["runs"] = sorted(kept + runs, key=lambda r: (order.get(r["library"], 99), version_key(r["version"])))
+            reclassify(result)
         write_json(settings.results_dir / "audit.json", result)
     return result
 
@@ -206,5 +268,21 @@ def _node_version() -> str | None:
         return None
 
 
+def reclassify(audit: dict[str, Any]) -> dict[str, Any]:
+    """Re-derive every verdict from the stored raw observations, so saved audits follow the current rules."""
+    fixtures = {
+        "position_tolerance_km": audit.get("position_tolerance_km", 5.0),
+        "target": {"catalog_number": audit["target"]["catalog_number"], "tle": audit["target_tle"]},
+        "control": {"catalog_number": audit["control"]["catalog_number"]},
+    }
+    for run in audit.get("runs", []):
+        if run.get("status") == "ok" and isinstance(run.get("raw"), dict):
+            run["result"] = classify_run({"checks": run["raw"]}, fixtures)
+    return audit
+
+
 def load_audit(settings: Settings) -> dict[str, Any] | None:
-    return read_json(settings.results_dir / "audit.json")
+    audit = read_json(settings.results_dir / "audit.json")
+    if audit and audit.get("target") and audit.get("target_tle") and audit.get("control"):
+        audit = reclassify(audit)
+    return audit

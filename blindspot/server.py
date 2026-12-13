@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -15,13 +15,14 @@ from . import __version__
 from .audit.libraries import LIBRARIES
 from .audit.manual import ManualResultError, delete_manual, load_manual, record_manual
 from .audit.matrix import load_audit, run_audit
-from .census import load_census, run_census
+from .census import data_sources, load_census, run_census
 from .config import HEADLINE_DATE, PROJECT_ROOT, Settings, load_settings
 from .fixtures import build_fixtures
 from .http import FetchError, cache_info
 from .ingest import GP_ACTIVE_FILE, SATCAT_FILE, DataError, fetch_gp_active, fetch_satcat
 from .jobs import JobManager
 from .passcheck import PassCheckError, Station, check_pass_for_catalog_number
+from .pinscan import load_pinscan, run_pinscan
 from .reference import PropagationError
 from .scorecard import load_scorecard, run_scorecard
 from .sky import load_sky, run_sky
@@ -50,6 +51,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     jobs = JobManager()
     app = FastAPI(title="Blindspot", version=__version__)
 
+    @app.middleware("http")
+    async def read_only_guard(request: Request, call_next):
+        # Actions that download data or install packages are refused on a read-only (e.g. hosted) server.
+        if settings.read_only and request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            return JSONResponse({"detail": "This server is read-only (BLINDSPOT_READ_ONLY=1)."}, status_code=403)
+        response = await call_next(request)
+        if not request.url.path.startswith("/api/"):
+            # Revalidate the page, CSS and JS on every load so an update is never hidden by the browser cache.
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     @app.get("/api/status")
     def status() -> dict[str, Any]:
         return {
@@ -60,9 +72,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "satcat": cache_info(settings.raw_dir / SATCAT_FILE),
                 "gp_active": cache_info(settings.raw_dir / GP_ACTIVE_FILE),
             },
+            "data_sources": data_sources(settings),
             "results": {name: (settings.results_dir / f"{name}.json").exists()
-                        for name in ("census", "audit", "scorecard", "sky")},
+                        for name in ("census", "audit", "scorecard", "sky", "pinscan")},
             "github_token": bool(settings.github_token),
+            "read_only": settings.read_only,
         }
 
     @app.get("/api/census")
@@ -116,9 +130,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fixtures = build_fixtures(settings, target=request.target)
             log(f"Target: {fixtures['target']['name']} ({fixtures['target']['catalog_number']}), "
                 f"Alpha-5 ID {fixtures['target']['tle'][0][2:7]}")
-            run_audit(settings, request.libraries, log=log)
+            run_audit(settings, request.libraries, log=log, progress=log.progress)
             log("Audit complete")
         return jobs.start("audit", task)
+
+    @app.get("/api/pinscan")
+    def get_pinscan() -> dict[str, Any]:
+        result = load_pinscan(settings)
+        if result is None:
+            raise HTTPException(404, "No pin scan yet. Set GITHUB_TOKEN and run `python -m blindspot pinscan`.")
+        return result
+
+    @app.post("/api/pinscan/run")
+    def start_pinscan() -> dict[str, Any]:
+        if not settings.github_token:
+            raise HTTPException(422, "The pin scan needs GitHub code search, which requires GITHUB_TOKEN.")
+        return jobs.start("pinscan", lambda log: run_pinscan(settings, log=log))
 
     @app.get("/api/manual")
     def list_manual() -> list[dict[str, Any]]:

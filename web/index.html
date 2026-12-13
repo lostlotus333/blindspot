@@ -4,306 +4,385 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blindspot: what orbit software can no longer see</title>
-  <meta name="description" content="Five months after satellite #100000, Blindspot shows which satellites open-source orbit tools can no longer see, and which libraries have fixed it.">
-  <meta name="theme-color" content="#181818">
+  <meta name="description" content="The satellite catalog passed 99,999 in July 2026. Blindspot measures what open-source orbit software still cannot see, which library versions fail, and when stale data makes an antenna miss.">
+  <meta name="theme-color" content="#05070d">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='6.5' fill='%23f5a524'/%3E%3Ccircle cx='20' cy='20' r='15' fill='none' stroke='%23e9edf6' stroke-width='2.6' stroke-linecap='round' stroke-dasharray='72 22.2' transform='rotate(-38 20 20)'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
   <canvas id="starfield" class="starfield" aria-hidden="true"></canvas>
+  <div class="twinkle" aria-hidden="true"></div>
 
-  <!-- Entry screen: a four-step explanation of the problem -->
-  <div id="intro" class="intro" role="dialog" aria-modal="true" aria-labelledby="intro-heading" hidden>
-    <div class="intro__card">
-      <div class="intro__top">
-        <span class="brand-inline"><span class="brand-mark" aria-hidden="true"></span>Blindspot</span>
-        <button class="link-btn" type="button" id="intro-skip">Skip intro</button>
+  <svg width="0" height="0" class="defs" aria-hidden="true" focusable="false">
+    <defs>
+      <!-- The brand mark: an orbit with a gap in it. The gap is the blind spot. -->
+      <symbol id="mark" viewBox="0 0 40 40">
+        <circle cx="20" cy="20" r="6.5" fill="#f5a524"/>
+        <circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" stroke-width="2.4"
+                stroke-linecap="round" stroke-dasharray="72 22.2" transform="rotate(-38 20 20)"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar" id="app-top">
+    <a class="brand" href="#problem" aria-label="Blindspot: start from the problem">
+      <svg class="brand__mark" aria-hidden="true"><use href="#mark"/></svg>
+      <span class="brand__name">Blindspot</span>
+    </a>
+    <nav class="tabs-wrap" id="tabs-wrap" aria-label="Sections">
+      <div class="tabs" role="tablist" aria-label="The story, in order">
+        <button class="tab" role="tab" type="button" id="tab-problem" data-tab="problem" aria-controls="panel-problem">The problem</button>
+        <button class="tab" role="tab" type="button" id="tab-scale" data-tab="scale" aria-controls="panel-scale">How many?</button>
+        <button class="tab" role="tab" type="button" id="tab-software" data-tab="software" aria-controls="panel-software">Which software breaks?</button>
+        <button class="tab" role="tab" type="button" id="tab-fixed" data-tab="fixed" aria-controls="panel-fixed">Fixed yet?</button>
+        <button class="tab" role="tab" type="button" id="tab-dish" data-tab="dish" aria-controls="panel-dish">Will my dish miss?</button>
+        <button class="tab" role="tab" type="button" id="tab-limits" data-tab="limits" aria-controls="panel-limits">What can't it do?</button>
       </div>
-      <h1 id="intro-heading" class="visually-hidden">Blindspot: the problem in four steps</h1>
-
-      <section class="intro__step is-active" data-step="0" aria-label="Step 1 of 4">
-        <p class="eyebrow">// 01 · every object has a number</p>
-        <h2>Everything in orbit gets a catalog number.</h2>
-        <div class="intro__visual">
-          <div class="id-card">
-            <span class="id-card__name">ISS (ZARYA)</span>
-            <span class="id-card__arrow" aria-hidden="true">→</span>
-            <span class="id-card__num">#25544</span>
-          </div>
-        </div>
-        <p class="intro__text">Since 1957, each satellite, rocket body and piece of debris that is tracked gets the next number in a single list. Tracking software uses that number to tell objects apart.</p>
-      </section>
-
-      <section class="intro__step" data-step="1" aria-label="Step 2 of 4">
-        <p class="eyebrow">// 02 · a format from the 1960s</p>
-        <h2>Most tracking software reads it from a five-character slot.</h2>
-        <div class="intro__visual">
-          <div class="tle-demo" aria-label="A TLE line with the catalog number 25544 in characters 3 to 7">
-            <span class="tle-demo__muted">1 </span><span class="tle-demo__slot">25544</span><span class="tle-demo__muted">U 98067A   26346.5 …</span>
-          </div>
-          <p class="intro__caption">A <abbr title="Two-Line Element set">TLE</abbr> line: the orbit in fixed-width text. The highlighted slot holds the number.</p>
-        </div>
-        <p class="intro__text">Five characters hold numbers up to <strong>99,999</strong>. For sixty years that was enough.</p>
-      </section>
-
-      <section class="intro__step" data-step="2" aria-label="Step 3 of 4">
-        <p class="eyebrow">// 03 · 11 july 2026</p>
-        <h2>Then the count passed 99,999.</h2>
-        <div class="intro__visual">
-          <div class="odometer" id="odometer" aria-live="polite"></div>
-          <p class="intro__caption" id="odometer-caption">SARAMAGO became <strong>#100000</strong>. The sixth digit doesn't fit.</p>
-          <div class="alpha5-demo" id="alpha5-demo">
-            <span class="alpha5-demo__label">Alpha-5 workaround</span>
-            <code><b>A</b>0000</code>
-            <span class="alpha5-demo__note">A = 10, so A0000 = 100000. Only software that knows this trick can read it.</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="intro__step" data-step="3" aria-label="Step 4 of 4">
-        <p class="eyebrow">// 04 · the blindspot</p>
-        <h2>Software that can't read it goes quiet.</h2>
-        <div class="intro__visual">
-          <div class="dot-grid" id="dot-grid" aria-hidden="true"></div>
-          <p class="intro__caption" id="dot-caption">Every new satellite now has a six-digit number.</p>
-        </div>
-        <p class="intro__text" id="intro-final-text">Older tools drop these satellites, and some fail silently: no error, just the wrong satellite. Blindspot measures the gap and tests which libraries are fixed.</p>
-      </section>
-
-      <div class="intro__nav">
-        <div class="intro__dots" role="tablist" aria-label="Intro steps">
-          <button class="intro__dot is-active" type="button" role="tab" aria-selected="true" aria-label="Step 1" data-goto="0"></button>
-          <button class="intro__dot" type="button" role="tab" aria-selected="false" aria-label="Step 2" data-goto="1"></button>
-          <button class="intro__dot" type="button" role="tab" aria-selected="false" aria-label="Step 3" data-goto="2"></button>
-          <button class="intro__dot" type="button" role="tab" aria-selected="false" aria-label="Step 4" data-goto="3"></button>
-        </div>
-        <div class="intro__buttons">
-          <button class="btn btn--ghost" type="button" id="intro-back" disabled>Back</button>
-          <button class="btn btn--primary" type="button" id="intro-next">Next</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <a class="skip" href="#main">Skip to content</a>
-
-  <div class="app" id="app">
-    <header class="titlebar">
-      <div class="titlebar__brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span class="titlebar__name">Blindspot</span>
-        <span class="titlebar__crumb" id="crumb">/ sky-map</span>
-      </div>
-      <div class="titlebar__right">
-        <span class="chip chip--accent" id="days-since">Day — since #100000</span>
-        <button class="btn btn--ghost btn--small" type="button" id="replay-intro">What is this?</button>
-      </div>
-    </header>
-
-    <nav class="activity" role="tablist" aria-label="Sections" aria-orientation="vertical">
-      <button class="activity__btn is-active" role="tab" aria-selected="true" aria-controls="panel-sky" id="tab-sky" data-tab="sky">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-25 12 12)"/><circle cx="20.2" cy="8.4" r="1.3" class="fill"/></svg>
-        <span>Sky map</span>
-      </button>
-      <button class="activity__btn" role="tab" aria-selected="false" aria-controls="panel-counter" id="tab-counter" data-tab="counter">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16M4 15h16M10 4 8 20M16 4l-2 16"/></svg>
-        <span>Counter</span>
-      </button>
-      <button class="activity__btn" role="tab" aria-selected="false" aria-controls="panel-audit" id="tab-audit" data-tab="audit">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/></svg>
-        <span>Audit</span>
-      </button>
-      <button class="activity__btn" role="tab" aria-selected="false" aria-controls="panel-scorecard" id="tab-scorecard" data-tab="scorecard">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 9 2 2 4-4M8 16h8"/></svg>
-        <span>Scorecard</span>
-      </button>
-      <button class="activity__btn" role="tab" aria-selected="false" aria-controls="panel-pass" id="tab-pass" data-tab="pass">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19a9 9 0 0 1 0-12.7M19 6.3A9 9 0 0 1 19 19M8.5 15.5a4 4 0 0 1 0-5.7M15.5 9.8a4 4 0 0 1 0 5.7"/><circle cx="12" cy="12.6" r="1.4" class="fill"/></svg>
-        <span>Pointing</span>
-      </button>
     </nav>
+    <div class="topbar__right">
+      <span class="day-chip" title="Days since catalog number 100000 was assigned on 11 July 2026 (UTC)">
+        <span class="day-chip__long">Day <b class="js-day">—</b> since #100000</span>
+        <span class="day-chip__short">Day <b class="js-day">—</b></span>
+      </span>
+    </div>
+  </header>
 
-    <main id="main" class="editor" tabindex="-1">
-      <div id="mode-banner" class="mode-banner" hidden></div>
+  <div class="mode-banner" id="mode-banner" hidden></div>
 
-      <section id="panel-sky" class="panel panel--sky" role="tabpanel" aria-labelledby="tab-sky">
-        <div class="panel__head">
-          <div>
-            <p class="eyebrow">// 01 · the sky right now</p>
-            <h2>The sky, as your software sees it</h2>
-            <p class="lede">Every dot is a real satellite on its real orbit. <span class="tx-six">Orange</span> ones have six-digit numbers. Click any of them.</p>
+  <main id="main" class="main" tabindex="-1">
+
+    <!-- 1. THE PROBLEM ---------------------------------------------------------------- -->
+    <section class="panel" id="panel-problem" role="tabpanel" aria-labelledby="tab-problem">
+      <div class="hero">
+        <div class="limb" aria-hidden="true"></div>
+        <svg class="hero__orbits" viewBox="0 0 800 400" aria-hidden="true" preserveAspectRatio="xMaxYMid slice">
+          <ellipse cx="600" cy="230" rx="380" ry="118"/>
+          <ellipse cx="600" cy="230" rx="290" ry="86"/>
+          <ellipse cx="600" cy="230" rx="200" ry="56" class="gap"/>
+          <circle cx="600" cy="230" r="16" class="planet"/>
+          <circle cx="417" cy="198" r="3.5" class="sat"/>
+        </svg>
+        <p class="eyebrow">After the headlines · Day <span class="js-day">—</span> since #100000</p>
+        <h1 class="display">The satellite catalog outgrew the format everyone&nbsp;uses.</h1>
+        <p class="lede">Since 11 July 2026, every newly tracked object has a six-digit number. The data format most free
+          tracking software reads has room for five. Blindspot measures what still can't see them, which
+          software gets them wrong without telling you, and what that means for a real antenna.</p>
+      </div>
+
+      <ol class="beats">
+        <li class="beat">
+          <span class="beat__n">01</span>
+          <h2 class="beat__title">Every tracked object gets a catalog number.</h2>
+          <div class="beat__visual">
+            <span class="chip-obj"><span>ISS (ZARYA)</span><span class="arrow" aria-hidden="true">→</span><b class="mono">#25544</b></span>
           </div>
-          <details class="explain">
-            <summary>Explain it simply</summary>
-            <ul>
-              <li>Positions come from today's public orbit data (CelesTrak), animated with simple two-body physics.</li>
-              <li>Switch to <strong>Legacy view</strong> to see the sky as a tool that only reads five-digit numbers sees it.</li>
-              <li>Blue dots are a sample of older satellites that every tool can still see.</li>
-            </ul>
-          </details>
-        </div>
-
-        <div class="sky" id="sky">
-          <div class="sky__stage" id="sky-stage">
-            <canvas id="sky-canvas" class="sky__canvas" tabindex="0"
-              aria-label="Interactive orbit map. Drag or use arrow keys to rotate, scroll or plus and minus to zoom, click a satellite for details."></canvas>
-            <div class="sky__toolbar" role="toolbar" aria-label="Map controls">
-              <div class="seg" role="radiogroup" aria-label="Which satellites to show">
-                <button class="seg__btn is-active" type="button" role="radio" aria-checked="true" data-view="all">All</button>
-                <button class="seg__btn" type="button" role="radio" aria-checked="false" data-view="six">Six-digit only</button>
-                <button class="seg__btn seg__btn--warn" type="button" role="radio" aria-checked="false" data-view="legacy">Legacy view</button>
+          <p>Each satellite, rocket body and piece of debris the US Space Force tracks gets the next number in one list. Software uses that number to tell objects apart.</p>
+        </li>
+        <li class="beat">
+          <span class="beat__n">02</span>
+          <h2 class="beat__title">The format everyone uses has exactly five slots for it.</h2>
+          <div class="beat__visual">
+            <div class="tle-mini" role="img" aria-label="A TLE line. Characters 3 to 7 hold the catalog number.">
+              <span class="tk-line">1</span> <span class="tk-slot">25544</span><span class="tk-class">U</span> <span class="tk-id">98067A</span> <span class="tk-epoch">26346.51</span><span class="tk-dim">…</span>
+            </div>
+          </div>
+          <p>A <dfn class="term" data-term="tle" tabindex="0">TLE</dfn> is orbit data written as fixed-width text, a format from the 1960s. Characters 3–7 hold the number. That's all the room there is.</p>
+        </li>
+        <li class="beat beat--hot">
+          <span class="beat__n">03</span>
+          <h2 class="beat__title">On 11 July 2026, #100000 arrived. It doesn't fit.</h2>
+          <div class="beat__visual beat__visual--col">
+            <div class="overflow" id="overflow">
+              <div class="overflow__row" aria-hidden="true">
+                <span class="overflow__spill" id="overflow-spill"></span>
+                <span class="overflow__frame" id="overflow-frame"></span>
               </div>
-              <div class="sky__time">
-                <button class="icon-btn" type="button" id="sky-play" aria-label="Pause animation" title="Pause / play">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-pause"><path d="M8 5v14M16 5v14"/></svg>
-                  <svg viewBox="0 0 24 24" aria-hidden="true" class="icon-play"><path d="M7 5l12 7-12 7z" class="fill"/></svg>
-                </button>
-                <label class="visually-hidden" for="sky-speed">Animation speed</label>
-                <select id="sky-speed" class="select select--small">
-                  <option value="1">1× real time</option>
-                  <option value="60" selected>60× faster</option>
-                  <option value="600">600× faster</option>
-                </select>
-                <span class="sky__clock mono" id="sky-clock" aria-live="off">—</span>
+              <p class="overflow__caption" id="overflow-caption" aria-live="polite">69999 → 100000</p>
+              <div class="overflow__after" id="overflow-after">
+                <span>Alpha-5 squeeze: <b class="mono amber">A0000</b></span>
+                <span>python-sgp4 2.12 reads it as <b class="mono red">0</b></span>
               </div>
             </div>
-            <div class="sky__zoom">
-              <button class="icon-btn" type="button" id="sky-zoom-in" aria-label="Zoom in">+</button>
-              <button class="icon-btn" type="button" id="sky-zoom-out" aria-label="Zoom out">−</button>
-              <button class="icon-btn" type="button" id="sky-reset" aria-label="Reset view" title="Reset view">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>
+            <button class="link-btn" type="button" id="overflow-replay">↻ Replay</button>
+          </div>
+          <p>Numbers 70000–99999 are reserved for temporary IDs, so after 69999 the catalog jumped straight to 100000, a Portuguese satellite called SARAMAGO. The workaround, <dfn class="term" data-term="alpha5" tabindex="0">Alpha-5</dfn>, swaps the first two digits for a letter. Software that doesn't know the trick may report the wrong satellite, with no error.</p>
+        </li>
+      </ol>
+
+      <div class="who">
+        <p><strong>Who's affected:</strong> volunteer ground stations, university CubeSat teams and hobby trackers whose
+          free software reads TLEs. It matters most in a new satellite's first days, when teams are still finding it.</p>
+        <a class="btn btn--primary" href="#scale">See how many →</a>
+      </div>
+
+      <section class="block" aria-labelledby="try-title">
+        <div class="block__head">
+          <p class="eyebrow">Try it</p>
+          <h2 class="h2" id="try-title">Type any catalog number</h2>
+        </div>
+        <div class="card try">
+          <div class="try__in">
+            <label class="try__label" for="try-input">Catalog number</label>
+            <input class="input input--big mono" id="try-input" inputmode="numeric" autocomplete="off" maxlength="9" value="101650">
+            <div class="chips" role="group" aria-label="Examples">
+              <button type="button" class="chip" data-try="25544">25544 · ISS</button>
+              <button type="button" class="chip" data-try="69999">69999 · last five-digit</button>
+              <button type="button" class="chip" data-try="100000">100000 · SARAMAGO</button>
+              <button type="button" class="chip" data-try="339999">339999 · Alpha-5 limit</button>
+              <button type="button" class="chip" data-try="400000">400000</button>
+            </div>
+          </div>
+          <div class="try__out" id="try-out" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="why-title">
+        <div class="block__head">
+          <p class="eyebrow">Importance</p>
+          <h2 class="h2" id="why-title">Why this matters</h2>
+        </div>
+        <div class="facts" id="why-facts"></div>
+      </section>
+
+      <section class="block" aria-labelledby="timeline-title">
+        <div class="block__head">
+          <p class="eyebrow">After the headlines</p>
+          <h2 class="h2" id="timeline-title">What happened after #100000</h2>
+        </div>
+        <ol class="timeline" id="timeline"></ol>
+      </section>
+
+      <section class="block" aria-labelledby="glossary-title">
+        <div class="block__head">
+          <p class="eyebrow">Plain words</p>
+          <h2 class="h2" id="glossary-title">Glossary</h2>
+        </div>
+        <dl class="glossary" id="glossary"></dl>
+      </section>
+    </section>
+
+    <!-- 2. HOW MANY? ------------------------------------------------------------------- -->
+    <section class="panel" id="panel-scale" role="tabpanel" aria-labelledby="tab-scale" hidden>
+      <div class="panel__head">
+        <div>
+          <p class="eyebrow">Scale</p>
+          <h2 class="h1">How many objects are affected?</h2>
+        </div>
+        <div class="panel__tools">
+          <span class="data-chip" id="chip-scale" hidden></span>
+          <button class="btn live-only" type="button" id="refresh-census" title="Downloads CelesTrak's catalog again; reuses the copy if it is under 2 hours old">Re-download catalog (cached 2 h)</button>
+        </div>
+      </div>
+      <div class="job" id="job-census" hidden></div>
+      <div id="census-hero"></div>
+
+      <div class="sky" id="sky">
+        <div class="sky__stage" id="sky-stage">
+          <canvas class="sky__canvas" id="sky-canvas" tabindex="0" aria-label="Interactive orbit map. Drag or use arrow keys to rotate, scroll or plus and minus to zoom, click a satellite for details, Escape to close details."></canvas>
+          <div class="sky__toolbar" role="toolbar" aria-label="Map controls">
+            <div class="seg" role="radiogroup" aria-label="Which satellites to show">
+              <button class="seg__btn is-active" type="button" role="radio" aria-checked="true" data-view="all">All</button>
+              <button class="seg__btn" type="button" role="radio" aria-checked="false" data-view="six">Six-digit only</button>
+              <button class="seg__btn seg__btn--legacy" type="button" role="radio" aria-checked="false" data-view="legacy">As old software sees it</button>
+            </div>
+            <div class="sky__time">
+              <button class="icon-btn" type="button" id="sky-play" aria-label="Pause animation">
+                <svg class="icon-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/></svg>
+                <svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.4 2.7a.6.6 0 0 0-.9.5z"/></svg>
               </button>
+              <label class="visually-hidden" for="sky-speed">Animation speed</label>
+              <select class="select select--small" id="sky-speed">
+                <option value="1">1× real time</option>
+                <option value="60" selected>60× faster</option>
+                <option value="600">600× faster</option>
+              </select>
+              <span class="sky__clock mono" id="sky-clock"></span>
             </div>
-            <div class="sky__legend" id="sky-legend"></div>
-            <div class="sky__legacy-note" id="sky-legacy-note" hidden></div>
-            <p class="sky__hint" id="sky-hint">Drag to rotate · scroll to zoom · click a satellite</p>
-            <div class="sky__tooltip" id="sky-tooltip" role="status" hidden></div>
-            <div class="sky__loading" id="sky-loading"><span class="spinner"></span>Loading orbits…</div>
           </div>
-          <aside class="sky__panel" id="sky-panel" aria-live="polite"></aside>
+          <div class="sky__zoom">
+            <button class="icon-btn" type="button" id="sky-zoom-in" aria-label="Zoom in">+</button>
+            <button class="icon-btn" type="button" id="sky-zoom-out" aria-label="Zoom out">−</button>
+            <button class="icon-btn" type="button" id="sky-reset" aria-label="Reset view">⟲</button>
+          </div>
+          <div class="sky__legend" id="sky-legend"></div>
+          <div class="sky__note" id="sky-legacy-note" hidden></div>
+          <p class="sky__hint" id="sky-hint">Drag to rotate · Ctrl/⌘ + scroll or +/− to zoom · click a satellite</p>
+          <div class="sky__tooltip" id="sky-tooltip" hidden></div>
+          <div class="sky__loading" id="sky-loading"><span class="spinner"></span>Loading orbits…</div>
         </div>
-      </section>
-
-      <section id="panel-counter" class="panel" role="tabpanel" aria-labelledby="tab-counter" hidden>
-        <div class="panel__head">
-          <div>
-            <p class="eyebrow">// 02 · how big is the gap</p>
-            <h2>The Blindspot Counter</h2>
-            <p class="lede">How many objects in orbit now carry a number that legacy software can't read.</p>
-          </div>
-          <div class="panel__actions">
-            <details class="explain">
-              <summary>Explain it simply</summary>
-              <ul>
-                <li>We download the full public catalog and count tracked objects numbered 100000 or above.</li>
-                <li>That number only grows: every newly catalogued object is six-digit from now on.</li>
-              </ul>
-            </details>
-            <button class="btn live-only" id="refresh-census" type="button">Refresh data</button>
-          </div>
-        </div>
-        <div class="job" id="job-census" hidden></div>
-        <div id="census-body" aria-live="polite"></div>
-      </section>
-
-      <section id="panel-audit" class="panel" role="tabpanel" aria-labelledby="tab-audit" hidden>
-        <div class="panel__head">
-          <div>
-            <p class="eyebrow">// 03 · which tools break, and how</p>
-            <h2>Library audit</h2>
-            <p class="lede">We feed the same real six-digit satellite to each library version and check what comes out.</p>
-          </div>
-          <div class="panel__actions">
-            <details class="explain">
-              <summary>Explain it simply</summary>
-              <ul>
-                <li>Each version is installed on its own and given satellite #100000 in two formats: an Alpha-5 TLE and OMM JSON (the modern format).</li>
-                <li>Its answer is compared with a trusted reference orbit. The ISS (#25544) is a control to prove the test itself works.</li>
-                <li>"Silent failure" means no error at all, but the wrong satellite number. That is the dangerous case.</li>
-              </ul>
-            </details>
-            <button class="btn live-only" id="run-audit" type="button">Run audit</button>
-          </div>
-        </div>
-        <div class="job" id="job-audit" hidden></div>
-        <div id="audit-body" aria-live="polite"></div>
-        <div id="manual-body"></div>
-      </section>
-
-      <section id="panel-scorecard" class="panel" role="tabpanel" aria-labelledby="tab-scorecard" hidden>
-        <div class="panel__head">
-          <div>
-            <p class="eyebrow">// 04 · after the headlines</p>
-            <h2>Scorecard</h2>
-            <p class="lede">Was each library ready before 11 July, fixed after it, or still waiting?</p>
-          </div>
-          <div class="panel__actions">
-            <details class="explain">
-              <summary>Explain it simply</summary>
-              <ul>
-                <li>We combine audit results with release dates from PyPI, npm and GitHub.</li>
-                <li>"Fix merged, not released" means the code is fixed but users can't install it yet.</li>
-                <li>Related issues and pull requests are filtered to ones about catalog numbers or Alpha-5.</li>
-              </ul>
-            </details>
-            <button class="btn live-only" id="refresh-scorecard" type="button">Refresh scorecard</button>
-          </div>
-        </div>
-        <div class="job" id="job-scorecard" hidden></div>
-        <div id="scorecard-body" aria-live="polite"></div>
-      </section>
-
-      <section id="panel-pass" class="panel" role="tabpanel" aria-labelledby="tab-pass" hidden>
-        <div class="panel__head">
-          <div>
-            <p class="eyebrow">// 05 · does it matter for my antenna</p>
-            <h2>Honest pointing check</h2>
-            <p class="lede">The next pass over your station, and how far off your antenna may point because the orbit data has aged.</p>
-          </div>
-          <details class="explain">
-            <summary>Explain it simply</summary>
-            <ul>
-              <li>Orbit data gets less accurate every day after it is published: roughly 1–3 km per day in low orbit.</li>
-              <li>We turn that into an angle and compare it with your antenna's beam. A narrow dish misses sooner than a wide Yagi.</li>
-            </ul>
-          </details>
-        </div>
-        <form id="pass-form" class="pass-form" novalidate>
-          <label>Catalog number<input name="catnr" type="number" min="1" step="1" value="100000" required></label>
-          <label>Latitude (°)<input name="lat" type="number" min="-90" max="90" step="any" value="51.4778" required></label>
-          <label>Longitude (°)<input name="lon" type="number" min="-180" max="180" step="any" value="-0.0015" required></label>
-          <label>Altitude (m)<input name="alt" type="number" min="-500" max="9000" step="any" value="45"></label>
-          <label>Antenna
-            <select name="beam" class="select">
-              <option value="30">Yagi (~30° beam)</option>
-              <option value="10">Small helix (~10° beam)</option>
-              <option value="3" selected>1.2 m dish, S-band (~3° beam)</option>
-              <option value="1">3 m dish, S-band (~1° beam)</option>
-            </select>
-          </label>
-          <label>Min elevation (°)<input name="min_el" type="number" min="0" max="89" step="any" value="10"></label>
-          <label>Search window (h)<input name="hours" type="number" min="1" max="240" step="1" value="24"></label>
-          <label>Start (UTC, optional)<input name="start" type="datetime-local" step="1"></label>
-          <div class="pass-form__actions">
-            <button class="btn btn--primary" type="submit">Check next pass</button>
-            <span class="form-error" id="pass-error" role="alert"></span>
-          </div>
-        </form>
-        <div id="pass-body" aria-live="polite"></div>
-      </section>
-    </main>
-
-    <footer class="statusbar" aria-label="Status">
-      <div class="statusbar__group">
-        <span class="statusbar__item" id="status-mode">● live</span>
-        <span class="statusbar__item" id="status-data">data —</span>
-        <span class="statusbar__item statusbar__item--wide" id="status-sky"></span>
+        <aside class="sky__panel" id="sky-panel" aria-live="polite"></aside>
       </div>
-      <div class="statusbar__group">
-        <span class="statusbar__item statusbar__item--wide">Not a collision-avoidance tool</span>
-        <span class="statusbar__item statusbar__item--source">CelesTrak · PyPI · npm · GitHub</span>
+
+      <div id="census-body"></div>
+    </section>
+
+    <!-- 3. WHICH SOFTWARE BREAKS? ------------------------------------------------------ -->
+    <section class="panel" id="panel-software" role="tabpanel" aria-labelledby="tab-software" hidden>
+      <div class="panel__head">
+        <div>
+          <p class="eyebrow">Who breaks</p>
+          <h2 class="h1">Which software breaks?</h2>
+          <p class="panel__lede">We feed one real six-digit satellite to every tested version of each library, as an Alpha-5 <dfn class="term" data-term="tle" tabindex="0">TLE</dfn> and as <dfn class="term" data-term="omm" tabindex="0">OMM</dfn>, and compare the result with a reference orbit.</p>
+        </div>
+        <div class="panel__tools">
+          <span class="data-chip" id="chip-software" hidden></span>
+        </div>
       </div>
-    </footer>
-  </div>
+      <div class="audit-run live-only" id="audit-run">
+        <label class="field field--inline" for="audit-target">Test object</label>
+        <input class="input mono audit-run__input" id="audit-target" inputmode="numeric" value="100000" maxlength="6" aria-describedby="audit-target-help">
+        <button class="btn" type="button" id="run-audit">Re-test all library versions (~3 min)</button>
+        <span class="note" id="audit-target-help">Any catalog number from 100000 to 339999 that CelesTrak has orbit data for.</span>
+      </div>
+      <div class="job" id="job-audit" hidden></div>
+      <div id="audit-body"></div>
+
+      <section class="block" aria-labelledby="checker-title">
+        <div class="block__head">
+          <p class="eyebrow">Check your project</p>
+          <h2 class="h2" id="checker-title">Is your project blind?</h2>
+          <p class="panel__lede">Paste a <code>requirements.txt</code>, <code>pyproject.toml</code> or <code>package.json</code>. It is checked in your browser against the audit results above; nothing is uploaded.</p>
+        </div>
+        <div class="card checker">
+          <label class="visually-hidden" for="checker-input">Dependency file contents</label>
+          <textarea class="input checker__input mono" id="checker-input" rows="7" spellcheck="false" placeholder="sgp4==2.12&#10;skyfield&#10;numpy>=2"></textarea>
+          <div class="checker__actions">
+            <button class="btn btn--primary" type="button" id="checker-run">Check</button>
+            <button class="link-btn" type="button" data-sample="python">Try a Python example</button>
+            <button class="link-btn" type="button" data-sample="node">Try a package.json example</button>
+          </div>
+          <div id="checker-out" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <div id="manual-body"></div>
+    </section>
+
+    <!-- 4. FIXED YET? ------------------------------------------------------------------ -->
+    <section class="panel" id="panel-fixed" role="tabpanel" aria-labelledby="tab-fixed" hidden>
+      <div class="panel__head">
+        <div>
+          <p class="eyebrow">Still unsolved</p>
+          <h2 class="h1">Fixed yet?</h2>
+          <p class="panel__lede">The newest release of most libraries reads six-digit numbers. That isn't the same as the problem being solved.</p>
+        </div>
+        <div class="panel__tools">
+          <span class="data-chip" id="chip-fixed" hidden></span>
+          <button class="btn live-only" type="button" id="refresh-scorecard" title="Looks up releases on PyPI and npm and searches GitHub issues">Re-check releases and GitHub (~30 s)</button>
+          <button class="btn live-only" type="button" id="run-pinscan" title="Counts public GitHub projects that pin old versions; needs GITHUB_TOKEN">Scan GitHub for old pins (~2 min)</button>
+        </div>
+      </div>
+      <div class="job" id="job-scorecard" hidden></div>
+      <div class="job" id="job-pinscan" hidden></div>
+      <div id="unsolved-body"></div>
+      <div id="scorecard-body"></div>
+
+      <section class="block" aria-labelledby="others-title">
+        <div class="block__head">
+          <p class="eyebrow">Neglectedness</p>
+          <h2 class="h2" id="others-title">Who else is working on this</h2>
+          <p class="panel__lede">What we searched for, what we found, and what each leaves open. Checked 12–13 December 2026.</p>
+        </div>
+        <div class="others" id="others"></div>
+      </section>
+    </section>
+
+    <!-- 5. WILL MY DISH MISS? ---------------------------------------------------------- -->
+    <section class="panel" id="panel-dish" role="tabpanel" aria-labelledby="tab-dish" hidden>
+      <div class="panel__head">
+        <div>
+          <p class="eyebrow">What it means for a real antenna</p>
+          <h2 class="h1">Will my dish miss?</h2>
+          <p class="panel__lede">Orbit data goes stale. We find the next pass over a station, then show where old data would point the antenna compared with where the satellite really is.</p>
+        </div>
+      </div>
+      <form class="card dish-form" id="pass-form" novalidate>
+        <div class="dish-form__presets">
+          <span class="note">Real <a href="https://network.satnogs.org/stations/" target="_blank" rel="noopener">SatNOGS</a> stations (location rounded to about 10 km):</span>
+          <div class="chips" id="station-presets" role="group" aria-label="Station presets"></div>
+        </div>
+        <div class="dish-form__grid">
+          <label class="field">Catalog number<input class="input mono" name="catnr" required inputmode="numeric" pattern="[0-9]{1,9}" value="100000"></label>
+          <label class="field">Latitude °<input class="input" name="lat" required type="number" step="any" min="-90" max="90" value="41.7"></label>
+          <label class="field">Longitude °<input class="input" name="lon" required type="number" step="any" min="-180" max="180" value="-111.8"></label>
+          <label class="field">Altitude m<input class="input" name="alt" type="number" step="any" min="-500" max="9000" value="1382"></label>
+          <label class="field"><span><dfn class="term" data-term="beamwidth" tabindex="0">Beamwidth</dfn> °</span><input class="input" name="beam" required type="number" step="any" min="0.1" max="180" value="30"></label>
+          <label class="field">Min. elevation °<input class="input" name="min_el" type="number" step="any" min="0" max="89" value="10"></label>
+          <label class="field">Search hours<input class="input" name="hours" type="number" step="1" min="1" max="240" value="24"></label>
+          <div class="field field--submit"><button class="btn btn--primary" type="submit">Find next pass</button></div>
+        </div>
+        <p class="note">Searches from now, in UTC. <span class="form-error" id="pass-error" role="alert"></span></p>
+      </form>
+      <div id="pass-body"></div>
+    </section>
+
+    <!-- 6. WHAT CAN'T IT DO? ----------------------------------------------------------- -->
+    <section class="panel" id="panel-limits" role="tabpanel" aria-labelledby="tab-limits" hidden>
+      <div class="panel__head">
+        <div>
+          <p class="eyebrow">Honesty</p>
+          <h2 class="h1">What this can't do</h2>
+        </div>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <h3 class="h3">Limits</h3>
+          <ul class="list">
+            <li><strong>Not a collision-avoidance tool.</strong> Operators get conjunction warnings through Space-Track, not from public TLEs.</li>
+            <li><strong>Many CubeSat losses are hardware failures.</strong> This addresses one software failure, not those.</li>
+            <li><strong>The audit covers three open-source libraries</strong> (11 versions) plus hand-tested tools. Commercial trackers and most desktop apps were not tested.</li>
+            <li><strong>"Fixed since" means the earliest version we tested</strong> that passes, not necessarily the first release with the fix.</li>
+            <li><strong>The pointing error model comes from the literature</strong> (about 1 km at epoch plus 1–3 km a day in low orbit). It isn't fitted to each satellite, and isn't applied above low Earth orbit or to manoeuvring satellites.</li>
+            <li><strong>The sky map uses simplified physics</strong> (two-body orbits). Good for showing the gap; positions drift from reality over days. The pointing check uses SGP4.</li>
+            <li><strong>The pin scan is a lower bound.</strong> GitHub code search is approximate and returns at most 1,000 files per query.</li>
+            <li><strong>Counts come from CelesTrak's public catalog.</strong> Restricted objects are not in it.</li>
+          </ul>
+        </article>
+        <article class="card card--next">
+          <h3 class="h3">Next steps</h3>
+          <ol class="list list--numbered">
+            <li><strong>Get satellite.js to return a numeric catalog number</strong> for Alpha-5 TLEs by default. Today it returns the text "A0000"; <a href="https://github.com/shashwatak/satellite-js/pull/187" target="_blank" rel="noopener">PR #187</a> added a helper apps must call.</li>
+            <li><strong>Propose an optional stale-data warning in python-sgp4.</strong> None of the 11 versions we tested warns about 30-day-old data.</li>
+            <li><strong>Run the audit monthly and publish it</strong> as a public tracker with the pin scan, so regressions and old pins stay visible.</li>
+            <li><strong>Hand-test the desktop apps</strong> ground stations use (Gpredict 2.7, the SatNOGS client) and record the evidence here.</li>
+          </ol>
+        </article>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <h3 class="h3">How it was built</h3>
+          <p>Code generated with Claude (Anthropic) from our design; we ran, verified, extended and audited it. Every number on this page comes from a script in the repository that you can re-run, and every outside claim links to its source.</p>
+          <p class="note">Repository: <a href="https://github.com/lostlotus333/blindspot" target="_blank" rel="noopener">github.com/lostlotus333/blindspot</a></p>
+        </article>
+        <article class="card">
+          <h3 class="h3">Data on this page</h3>
+          <div id="sources-body"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <aside class="drawer" id="drawer" hidden aria-labelledby="drawer-title" role="dialog">
+    <div class="drawer__inner">
+      <div class="drawer__head">
+        <h3 class="h3" id="drawer-title">Object</h3>
+        <button class="icon-btn" type="button" id="drawer-close" aria-label="Close details">×</button>
+      </div>
+      <div id="drawer-body"></div>
+    </div>
+  </aside>
+
+  <div class="term-tip" id="term-tip" role="tooltip" hidden></div>
+
+  <footer class="footer">
+    <div class="footer__brand">
+      <svg class="brand__mark" aria-hidden="true"><use href="#mark"/></svg>
+      <span>Blindspot</span>
+    </div>
+    <p>Not a collision-avoidance tool. Data: <a href="https://celestrak.org" target="_blank" rel="noopener">CelesTrak</a> (Dr T.S. Kelso), PyPI, npm and GitHub. <span id="footer-mode"></span></p>
+  </footer>
 </body>
 </html>

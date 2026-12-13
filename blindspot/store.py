@@ -14,6 +14,11 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def utc_today():
+    """Today's date in UTC. Every day count uses this, so the server and the browser always agree."""
+    return utc_now().date()
+
+
 def iso_now() -> str:
     return utc_now().isoformat(timespec="seconds")
 

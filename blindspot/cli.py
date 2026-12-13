@@ -18,6 +18,7 @@ from .fixtures import DEFAULT_CONTROL, DEFAULT_TARGET, build_fixtures
 from .http import FetchError
 from .ingest import DataError, fetch_gp_active, fetch_satcat
 from .passcheck import PassCheckError, Station, check_pass_for_catalog_number
+from .pinscan import PinScanError, run_pinscan
 from .reference import PropagationError
 from .scorecard import run_scorecard
 from .sky import run_sky
@@ -44,8 +45,8 @@ def cmd_census(args, settings) -> int:
     sky = run_sky(settings)
     _print("")
     _print(f"  {r['days_since_headline']} days after the headline ({r['headline_date']})")
-    _print(f"  {r['blind_in_orbit']:,} objects in orbit are invisible to TLE-only software "
-           f"({r['blind_share_pct']}% of tracked objects)")
+    _print(f"  {r['blind_in_orbit']:,} objects in orbit have six-digit numbers: absent from CelesTrak's TLE feeds "
+           f"and misread by parsers without Alpha-5 support ({r['blind_share_pct']}% of tracked objects)")
     _print(f"  {r['active_payloads_blind']:,} of {r['active_payloads_total']:,} active payloads are six-digit")
     _print(f"  ~{r['assigned_per_week']} new six-digit numbers assigned per week "
            f"(highest so far: {r['highest_catalog_number']})")
@@ -102,7 +103,20 @@ def cmd_scorecard(args, settings) -> int:
             line += f" | silent failures: {', '.join(lib['silent_failure_versions'])}"
         _print(line)
         for err in lib["errors"]:
-            _print(f"      ! {err}")
+            _print(f"      ! {err['message'] if isinstance(err, dict) else err}")
+    return 0
+
+
+def cmd_pinscan(args, settings) -> int:
+    r = run_pinscan(settings, log=_print)
+    _print("")
+    for target in r["targets"]:
+        _print(f"  {target['display_name']}: {target['repositories_pinned_below']} public repositories pin a version "
+               f"before {target['first_good_version']} (scanned {target['files_scanned']} of "
+               f"~{target['files_reported_by_github']} matching files)")
+        for example in target["examples"][:5]:
+            _print(f"      {example['repo']}  {example['file']}  ({example['pinned']})")
+    _print(f"  Method: {r['method']}")
     return 0
 
 
@@ -124,6 +138,9 @@ def cmd_pass(args, settings) -> int:
     p = r["pass"]
     _print(f"Next pass: rise {p['rise']}, max {p['max_elevation_deg']}° at {p['culminate']}, set {p['set']}")
     _print(f"Data age at pass: {r['data_age_days']} days{'  (STALE)' if r['stale'] else ''}")
+    if not r["model_valid"]:
+        _print(r["model_message"])
+        return 0
     _print(f"Position error: ~{r['position_error_km']['nominal']} km "
            f"(range {r['position_error_km']['low']}-{r['position_error_km']['high']} km)")
     _print(f"Pointing error at max elevation: ~{r['pointing_error_deg']['nominal']}° "
@@ -195,6 +212,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_pass)
 
+    p = sub.add_parser("pinscan", help="Count public GitHub projects pinning versions that misread six-digit IDs "
+                                       "(needs GITHUB_TOKEN)")
+    p.set_defaults(func=cmd_pinscan)
+
     p = sub.add_parser("record-manual", help="Record a hand-tested result (e.g. Gpredict)")
     p.add_argument("--tool", required=True)
     p.add_argument("--version", required=True)
@@ -223,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args, settings)
     except (FetchError, DataError, PassCheckError, PropagationError, ManualResultError, ExportError,
-            ValueError) as exc:
+            PinScanError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
