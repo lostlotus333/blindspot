@@ -4,14 +4,15 @@ Every active satellite in CelesTrak's 'active' group, so the map shows the real 
 objects (about 7%), not a flattering sample. Each object carries its real orbital elements, so the
 browser can animate it, and its catalog facts from SATCAT, so a click can explain what it is.
 
-Six-digit objects are stored as full rows (SKY_FIELDS), with everything needed to rebuild their TLE.
-The ~16,000 five-digit objects use COMPACT_FIELDS (no TLE-only fields, epoch in Unix seconds) to keep
-the payload small enough to embed in the offline report.
+Six-digit objects (and two familiar anchors) are stored as full rows (SKY_FIELDS) with SATCAT's apogee,
+perigee and period. The ~16,000 five-digit objects use COMPACT_FIELDS: no SATCAT orbit summary and the
+epoch as integer microseconds since 1970, to keep the payload small enough to embed in the offline report.
+Both carry every OMM element, so the browser can show any satellite's OMM record and rebuild its TLE exactly.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from .config import ALPHA5_MAX, FIRST_SIX_DIGIT_NUMBER, Settings
@@ -31,8 +32,9 @@ SKY_FIELDS = (
     "bstar", "mean_motion_dot", "mean_motion_ddot", "element_set_no", "rev_at_epoch",
 )
 COMPACT_FIELDS = (
-    "catalog_number", "name", "object_id", "type", "owner", "launch_date", "epoch_s",
+    "catalog_number", "name", "object_id", "type", "owner", "launch_date", "epoch_us",
     "mean_motion", "eccentricity", "inclination", "ra_of_asc_node", "arg_of_pericenter", "mean_anomaly",
+    "bstar", "mean_motion_dot", "mean_motion_ddot", "element_set_no", "rev_at_epoch",
 )
 
 
@@ -53,7 +55,7 @@ def _float_or_none(value: str | None) -> float | None:
 def _row(record: dict[str, Any], satcat_row: dict[str, str] | None) -> list[Any] | None:
     try:
         catnr = int(record["NORAD_CAT_ID"])
-        epoch = parse_omm_epoch(record["EPOCH"]).isoformat(timespec="seconds")
+        epoch = parse_omm_epoch(record["EPOCH"]).isoformat(timespec="microseconds")
         elements = [round(float(record[key]), 8) for key in (
             "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE", "ARG_OF_PERICENTER", "MEAN_ANOMALY")]
     except (KeyError, TypeError, ValueError, TLEFormatError):
@@ -76,13 +78,11 @@ def _row(record: dict[str, Any], satcat_row: dict[str, str] | None) -> list[Any]
 
 
 def _compact_row(row: list[Any]) -> list[Any]:
-    """Cut a full row down to COMPACT_FIELDS; rounding keeps positions within ~1 km over a few days."""
+    """Cut a full row down to COMPACT_FIELDS. Values are kept exactly as published (no extra rounding)."""
     full = dict(zip(SKY_FIELDS, row))
-    epoch_s = int(datetime.fromisoformat(full["epoch"]).timestamp())
-    return [full["catalog_number"], full["name"], full["object_id"], full["type"], full["owner"],
-            full["launch_date"], epoch_s, round(full["mean_motion"], 8), round(full["eccentricity"], 7),
-            round(full["inclination"], 4), round(full["ra_of_asc_node"], 4),
-            round(full["arg_of_pericenter"], 4), round(full["mean_anomaly"], 4)]
+    epoch = datetime.fromisoformat(full["epoch"])
+    epoch_us = (epoch - datetime(1970, 1, 1, tzinfo=epoch.tzinfo)) // timedelta(microseconds=1)
+    return [full[name] if name != "epoch_us" else epoch_us for name in COMPACT_FIELDS]
 
 
 def build_sky(satcat: list[dict[str, str]], gp_active: list[dict[str, Any]]) -> dict[str, Any]:

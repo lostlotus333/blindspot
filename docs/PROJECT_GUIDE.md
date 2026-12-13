@@ -324,7 +324,7 @@ Runs entirely in the page; nothing is uploaded.
 
 ### 3.3 Intro popup
 
-* A native modal dialog (focus is kept inside it, Escape closes it, a click on the dimmed backdrop closes it). Reopen it at any time with **About** in the navbar.
+* A native modal dialog (focus is kept inside it, Escape closes it, a click on the dimmed backdrop closes it). Reopen it at any time with **About → Show the intro again**.
 * **Contents:**
   * the headline "The satellite catalog outgrew its box.";
   * three slot diagrams: `25544` fits five slots; `1|00000` has one digit too many; `A0000` is the Alpha-5 squeeze;
@@ -337,8 +337,9 @@ Runs entirely in the page; nothing is uploaded.
 
 ### 3.4 Navigation and pages
 
-* A fixed navbar: logo (home), How it works, The evidence, Your project, Your dish, Limits, GitHub, About. It gains a dark blurred background once you scroll. On phones it sits on two rows and the link row scrolls sideways, keeping the current page's link in view.
-* **Each navbar item is its own page.** The page shown is chosen by the address's `#` part (`#how`, `#evidence`, `#check`, `#dish`, `#limits`; no hash or `#top` = home), so every page has its own link, the browser's back and forward buttons work, and a link to something inside a page (for example `#matrix`) opens that page and scrolls to it (opening it if it's a collapsible section). Switching pages fades the new page in, scrolls to the top, updates the tab title ("The evidence · Blindspot"), underlines the current link and moves keyboard focus to the page heading for screen readers. The globe animation runs only while the home page is showing.
+* A fixed navbar: logo (home), **Explore, Evidence, Tools, Bookmarks, Glossary, About**, and the **Learner mode** switch on the right. Bookmarks shows a pink count when you have saved satellites. The bar gains a dark blurred background once you scroll. On phones it sits on two rows (logo and switch, then the links) and the link row scrolls sideways, keeping the current page's link in view.
+* **Each navbar item is its own page** (`#top`, `#evidence`, `#tools`, `#bookmarks`, `#glossary`, `#about`; no hash = Explore), so every page has its own link and the browser's back and forward buttons work. A link to something inside a page opens that page and scrolls to it: `#check` and `#dish` are the two halves of Tools; `#how`, `#limits`, `#next-steps`, `#built` and `#sources` are sections of About, each reachable from chips at the top of the page. Older links therefore still land in the right place, and an unknown hash opens Explore. Switching pages closes any open tooltip, fades the new page in, scrolls to the top (pressing the current page's link again also returns to its top), updates the tab title ("Tools · Blindspot"), underlines the current link and moves keyboard focus to the page heading for screen readers. The globe animation runs only while Explore is showing.
+* **Learner mode** (on by default, remembered in `localStorage` as `blindspot-learner`): every technical term on the site (TLE, OMM, Alpha-5, epoch, inclination, perigee, beamwidth, elevation and so on) is underlined with dots and explains itself in a small popover on hover, keyboard focus (terms are in the tab order) or tap. The popover is placed beside the term and kept inside the window, so it never covers the layout permanently; it closes on mouse-out, blur, Escape, scrolling or a page change. Switched off, terms read as plain text and leave the tab order. The same definitions are listed on the Glossary page.
 
 ### 3.5 Home: the full-Earth globe
 
@@ -352,7 +353,16 @@ Runs entirely in the page; nothing is uploaded.
 * Eyebrow "155 days after the headline" (days counted live from 11 July 2026).
 * Headline "**1,192** satellites can't be seen by older tracking software." The number counts up and comes from the census, so it matches the globe.
 * Line: "Number 100,000 was catalogued in July. Tools that never updated can't see it, or any satellite that came after it."
-* Search box "Type a satellite number or name" with **Find it**, and **or pick one at random** (a random six-digit satellite).
+* Prompt: "→ Click a satellite on the globe to inspect its TLE and OMM records, or search by ID or name."
+* Search box "100000, A0000, 2026-067CY or a name" with **Find it**, and **or pick one at random** (a random six-digit satellite). It understands:
+  * a catalog number (`25544`, `100000`); typing digits suggests numbers that start with them, and a zero-padded TLE field such as `00005` means exactly #5;
+  * an Alpha-5 ID (`A0000`, case-insensitive), decoded to 100000;
+  * a COSPAR ID (`1998-067A`), its TLE form (`98067A`) or a whole launch (`2026-067`);
+  * a pasted TLE line 1 or 2;
+  * part of a name (`starlink-3`).
+
+  Misses are explained in plain English: numbers 70000–99999 are temporary analyst IDs; numbers above 339999 can't be written in a TLE at all (OMM only); Alpha-5 skips the letters I and O; a valid number that isn't in the active list "isn't one of the 16,963 active satellites on the globe" (debris, rocket bodies and decayed objects aren't drawn).
+* Under the globe, centred beneath the planet: "Number 100,000 was catalogued in July. Tools that never updated can't see it, or any satellite that came after it." It fades out while a satellite is selected.
 
 **The globe itself.**
 
@@ -387,24 +397,27 @@ Runs entirely in the page; nothing is uploaded.
 
 * The planet glides to the left (on phones it stays on top and the panel replaces the headline).
 * Contents, top to bottom:
-  1. Eyebrow "Selected satellite" and a close button.
+  1. Eyebrow "Selected satellite" and a close button, then a search box ("Search again: 25544, A0000, 2026-067…") so you can jump to another satellite without closing the panel.
   2. Name in title case.
   3. A description. SARAMAGO gets "A Portuguese satellite built by LusoSpace, launched 30 Mar 2026. On 11 July 2026 it became object number 100,000, the first one too big for the old format."; others get type, owner country and launch date.
   4. Two columns: **New format (OMM)** `100000` "Any size of number fits." and **Old format (TLE)** `A0000` with the letter in pink, "A letter replaces the first two digits. Only some tools know the trick."
   5. A pink dot line "Tools that only read the old format can't see this satellite." (five-digit satellites get "Older tools can see this one.").
-  6. **Pick another one →**, **Check its next pass →** (live mode).
-  7. A second search box so you can search again without closing the panel.
+  6. **☆ Bookmark** (★ Bookmarked when saved), **Pick another one →**, **Check its next pass →** (live mode).
+  7. **Both records**, each with a **Copy** button:
+     * **TLE** (tagged "legacy · Alpha-5" for six-digit numbers, "legacy · five digits" otherwise), colour-coded. For six-digit objects a note says it is in Alpha-5 form, as Space-Track writes it, rebuilt here from the OMM record because CelesTrak publishes those objects as OMM only. Numbers above 339999 would get "legacy · not possible" and no TLE, with the reason.
+     * **OMM** (tagged "modern · JSON"): the 15 fields in CelesTrak's order (OBJECT_NAME … MEAN_MOTION_DDOT), with the epoch to the microsecond.
+
+     Both are rebuilt in the browser from the globe data, and a test (`tests/test_web_records.py`) checks that the browser writes exactly the same TLE lines and epochs as `blindspot/tle.py` for every active satellite.
   8. A collapsible **Position, orbit and how each library reads it**, containing:
      * the number in slot boxes with the Alpha-5 arithmetic ("A = 10, so 10 × 10,000 + 0000 = 100000");
      * catalog facts (COSPAR ID, owner with a tooltip such as "CIS: Russia / former Soviet Union", type, launch);
      * live altitude, position and speed, updated twice a second;
      * orbit type, perigee–apogee, inclination, period and data epoch;
-     * how each tested library version reads it ("TLE: reports #0, no error" in pink, "ID stays as text 'A0000'" in lavender, "reads #100000" in teal);
-     * the same orbit as a colour-coded TLE (Alpha-5, rebuilt from OMM with valid checksums) and as OMM JSON.
+     * how each tested library version reads it ("TLE: reports #0, no error" in pink, "ID stays as text 'A0000'" in lavender, "reads #100000" in teal).
 
-**Home cards** below the globe: five cards (How it works, The evidence, Your project, Your dish, Limits), each with one sentence and "Open →".
+Bookmarked satellites that are on screen get a thin white ring, and the legend gains a "Your bookmarks" row.
 
-### 3.6 How it works
+### 3.6 About → How it works
 
 * **Three beats** (cards aligned at the top so none carries empty space):
   1. *Every tracked object gets a catalog number*: "ISS (ZARYA) → #25544".
@@ -455,14 +468,14 @@ Runs entirely in the page; nothing is uploaded.
 * **The newest six-digit objects:** a table (catalog number, name, COSPAR ID, type, launch, owner code with tooltip) and a bar chart of what has six-digit numbers (payloads, debris, rocket bodies, unknown). Clicking a row opens the **details drawer** (side panel on desktop, bottom sheet on phones) with the same details as the globe panel, plus "Show on the globe" and "Check its next pass".
 * **Re-run the evidence** (live, not read-only): re-download the catalog (cached 2 h), re-check releases and GitHub (~30 s), scan GitHub for old pins (~2 min, explains if no token), and re-test every library version against any six-digit target (~3 min), each with a live log, progress bar and time estimate. Results refresh the whole page when done.
 
-### 3.8 Your project
+### 3.8 Tools → Is your project blind?
 
 The dependency checker (section 2.17):
 
 * a text area with **Check** and three example buttons (requirements.txt, pyproject.toml, package.json);
 * results as a list with a coloured verdict pill per audited library (Blind / Check / OK / Note) and a one-line explanation.
 
-### 3.9 Your dish: the antenna miss simulator
+### 3.9 Tools → Will my dish miss? (the antenna miss simulator)
 
 * **Form:**
   * four real SatNOGS station presets (Utah, Netherlands, Japan, Argentina; locations rounded to 0.1°, about 10 km), each with a link to its SatNOGS page;
@@ -472,7 +485,7 @@ The dependency checker (section 2.17):
   * minimum elevation 10°; search window 24 h.
 
   Choosing a preset re-runs the check. Invalid fields are named in an error message.
-* The check runs automatically the first time the page is opened (live mode).
+* The check runs automatically the first time the Tools page is opened (live mode).
 * **Verdict card:** "With 30-day-old orbit data and a 3° beam · **Likely miss**: the worst-case error is wider than the beam." in pink (teal for On target, lavender for Marginal). Under it, the satellite, and "pass times from live orbit data, 1.7 days old" with a neutral "live data" tag, making clear that the pass itself uses current data while the verdict simulates old data.
 * **Data-age slider:** 0–30 days, **starting at 30** (a station that stopped updating), with "use today's data age" to jump to the real age.
   * Every move recomputes:
@@ -480,7 +493,7 @@ The dependency checker (section 2.17):
     * angle = atan2(error, range at the highest point);
     * time offset = error ÷ orbital speed;
     * the verdict.
-  * At 30 days for SARAMAGO over Utah: 91 km, 10.28°, 11.9 s.
+  * At 30 days for SARAMAGO: 91 km and 11.9 s. The angle depends on how far away the satellite is at that pass (7.02° for the Utah pass on 13 Dec 2026, 739 km away).
 * **Sky plot** (a polar chart of the sky above the station: centre = straight up, edge = horizon, N/E/S/W around it, rings at 0°, 30°, 60°):
   * the real path in teal;
   * the path old data predicts as a dashed pink line (the same track shifted in time by the offset);
@@ -495,12 +508,12 @@ The dependency checker (section 2.17):
   * the real satellite placed at the error distance in its true direction of travel (from the local azimuth/elevation difference, scaled by cos elevation);
   * a scale bar (0.1°, 0.5°, 1° or 5°).
 
-  The close-up's width adapts (the larger of 0.75 × beam, 1.3 × error), so a 1–3° error is clearly visible even when the two paths overlap on the big plot. The text explains it: "In the worst case the real satellite is 10.28° away, outside the 3° beam (±1.5°)."
+  The close-up's width adapts (the larger of 0.75 × beam, 1.3 × error), so a 1–3° error is clearly visible even when the two paths overlap on the big plot. The text explains it, for example: "In the worst case the real satellite is 7.02° away, outside the 3° beam (±1.5°)."
 * **Details:** rise, highest point and set times (UTC), date, highest elevation and azimuth, range, beamwidth, position error, pointing error, early/late seconds, the model's source and how many passes are in the window.
 * **Errors:** no pass in the window, always above the horizon, "No orbit data for #999999: that number isn't in the satellite catalog yet.", "Couldn't reach CelesTrak…".
 * **In the offline report** the form is disabled and the pre-computed pass is shown with a note.
 
-### 3.10 Limits
+### 3.10 About → What this can't do, next steps, how it was built, sources
 
 * **Limits:**
   * not a collision-avoidance tool;
@@ -514,7 +527,20 @@ The dependency checker (section 2.17):
 * **Next steps:** satellite.js returning numeric IDs by default, an optional stale-data warning in python-sgp4, a monthly public tracker, hand-testing desktop apps.
 * **How it was built:** AI disclosure (we wrote the base code and did all research, content and testing; AI assistance helped extend and audit the build) and the repository link.
 * **Data on this page:** every source with its timestamp and age (CelesTrak SATCAT, GP active, audit, scorecard, pin scan "not run yet (needs GITHUB_TOKEN)" or its result, hand tests, snapshot export time).
-* **Glossary:** catalog number, TLE, Alpha-5, OMM, SGP4, epoch, beamwidth, COSPAR ID. The same definitions pop up when you hover, focus or tap any dotted-underlined term anywhere.
+* **GitHub ↗** and **Show the intro again** sit in the chip row at the top of About.
+
+### 3.10a Bookmarks
+
+* Press **☆ Bookmark** in the globe panel or the details drawer. Bookmarks are kept in this browser only (`localStorage`, key `blindspot-bookmarks`: catalog number, name, time saved), stay after a reload, and update across open tabs.
+* The page lists them newest first: name, catalog number and Alpha-5 ID, type, owner, launch date, orbit-data date and when saved, and a line on what older tools do with it ("Six-digit: in TLE form it is A0000, and it is missing from CelesTrak's TLE files."). Each card has **Show on the globe**, **Copy TLE**, **Copy OMM** and **Remove**; the bar above has **Copy all as OMM JSON** and **Remove all** (asks first).
+* With none saved it explains how to add one and offers **Open the globe** and **Start with SARAMAGO (#100000) →**.
+* A satellite that is no longer in the active list stays listed with a note ("Not in the current active-satellite list: it may have re-entered or stopped being tracked as active."), so nothing disappears silently.
+
+### 3.10b Glossary
+
+* 23 terms in alphabetical order: Alpha-5, Analyst IDs, B* (drag term), Beamwidth, CelesTrak, COSPAR ID, Eccentricity, Elevation and azimuth, Epoch, Inclination, Low Earth orbit, Mean motion, NORAD catalog ID, OMM, Orbital period, Perigee and apogee, RAAN, SGP4, Silent failure, Space-Track, Stale orbit data, TLE, Version pin.
+* A filter box narrows the list as you type and says how many match ("2 of 23 terms", or "No term matches …").
+* The intro explains the Learner mode switch, which makes the same definitions pop up from any dotted term on the site.
 
 ### 3.11 Footer and modes
 

@@ -269,33 +269,88 @@ function blindspotMain() {
   // =====================================================================
   // Glossary and hover/tap definitions
   // =====================================================================
+  // Plain-English definitions. Shown on the Glossary page, and on hover, focus or tap in Learner mode.
   const GLOSSARY = {
-    catalog: ["Catalog number", "The number the US Space Force gives each tracked object, in order. Also called the NORAD ID. The ISS is 25544."],
-    tle: ["TLE", "Two-line element set: an object's orbit written as two 69-character lines of fixed-width text, a format from the 1960s. The catalog number gets characters 3–7, so five digits."],
-    alpha5: ["Alpha-5", "A workaround that fits numbers up to 339999 into five characters by writing the first two digits as a letter: A = 10, B = 11 … Z = 33 (I and O are skipped). 100000 becomes A0000."],
-    omm: ["OMM", "Orbit Mean-elements Message: the same orbit data as JSON, XML, CSV or KVN, with no five-digit limit. CelesTrak publishes six-digit objects only in these formats."],
+    catalog: ["NORAD catalog ID", "The number the US Space Force gives each tracked object, in the order it is catalogued. Also called the catalog number or satellite number. The ISS is 25544; SARAMAGO, catalogued on 11 July 2026, is 100000."],
+    tle: ["TLE", "Two-line element set: one object's orbit written as two 69-character lines of fixed-width text, a format from the 1960s. Characters 3–7 of each line hold the catalog number, so there is room for five digits."],
+    omm: ["OMM", "Orbit Mean-elements Message: the same orbital elements as a TLE, written with named fields as JSON, XML, CSV or KVN. NORAD_CAT_ID is an ordinary number, so six-digit IDs fit. CelesTrak publishes six-digit objects only in this format."],
+    alpha5: ["Alpha-5", "Space-Track's way of fitting numbers from 100000 to 339999 into a TLE's five characters: the first two digits become one letter (A = 10, B = 11 … Z = 33; I and O are skipped because they look like 1 and 0). 100000 is written A0000, 101650 is A1650."],
+    analyst: ["Analyst IDs", "Numbers 70000–99999 are reserved for temporary 'analyst' objects: tracked, but not yet identified. That is why the catalog jumped from 69999 straight to 100000. Six-digit analyst numbers start at 270000."],
+    cospar: ["COSPAR ID", "The international designator: launch year, launch number that year and a piece letter, such as 1998-067A for the ISS. TLEs write it without the century and dash: 98067A."],
     sgp4: ["SGP4", "The standard model that turns TLE or OMM data into a satellite position. python-sgp4 and satellite.js implement it; Skyfield uses python-sgp4."],
     epoch: ["Epoch", "The moment the orbit data describes. Predictions drift the further you get from it: roughly 1–3 km a day in low orbit."],
-    beamwidth: ["Beamwidth", "How wide an antenna's beam is, in degrees. A narrow beam reaches farther but has to point more precisely."],
-    cospar: ["COSPAR ID", "The international designator: launch year, launch number and piece letter, such as 1998-067A for the ISS."],
+    stale: ["Stale orbit data", "Orbit data whose epoch is days or weeks old. Because SGP4 predictions drift with time, old data points an antenna at the wrong part of the sky."],
+    inclination: ["Inclination", "The tilt of an orbit against the equator, in degrees. 0° circles the equator, 90° passes over both poles, and above 90° the satellite moves against Earth's rotation, as sun-synchronous orbits (about 97–98°) do."],
+    eccentricity: ["Eccentricity", "How stretched an orbit is: 0 is a perfect circle, values close to 1 are long, thin ellipses. Most low-orbit satellites are below 0.01."],
+    meanmotion: ["Mean motion", "How many times an object goes round Earth per day. About 15–16 is low Earth orbit; about 1 is geostationary."],
+    raan: ["RAAN", "Right ascension of the ascending node: where, measured round the equator, the orbit crosses it heading north. With the inclination it fixes the orbit's plane."],
+    perigee: ["Perigee and apogee", "The lowest and highest points of an orbit, given here as height above Earth's surface."],
+    period: ["Orbital period", "The time one orbit takes. In low Earth orbit that is about 90–100 minutes."],
+    bstar: ["B* (drag term)", "How strongly the thin upper atmosphere slows the object down, in SGP4's units. It is larger for light, low satellites."],
+    leo: ["Low Earth orbit", "Orbits below about 2,000 km. Most satellites, including the ISS and SARAMAGO, are here, and drag makes their predictions go stale fastest."],
+    beamwidth: ["Beamwidth", "How wide an antenna's beam is, in degrees. A narrow beam reaches farther but has to point more precisely: a 3 m S-band dish has about 3°, a VHF Yagi about 30°."],
+    elevation: ["Elevation and azimuth", "Where to point an antenna. Elevation is the angle above the horizon (90° is straight up); azimuth is the compass direction (0° north, 90° east)."],
+    celestrak: ["CelesTrak", "A free public source of satellite orbit data run by Dr T.S. Kelso. Most hobby, student and volunteer software downloads its data from there."],
+    spacetrack: ["Space-Track", "The US Space Force's official catalog website (a free account is needed). It publishes six-digit objects as Alpha-5 TLEs as well as OMM."],
+    silent: ["Silent failure", "Software getting something wrong without any error or warning, such as python-sgp4 2.12 and 2.13 reading SARAMAGO's TLE as satellite 0."],
+    pin: ["Version pin", "A line in a project's dependency file that fixes a library version, such as sgp4==2.12. A pinned project keeps installing that version, old behaviour included."],
   };
-  const term = (key, text) => `<dfn class="term" data-term="${key}" tabindex="0">${esc(text || GLOSSARY[key][0])}</dfn>`;
+
+  // Learner mode: dotted terms explain themselves. Saved per browser; on by default.
+  const Learner = (() => {
+    const KEY = "blindspot-learner";
+    let on = true;
+    try { on = localStorage.getItem(KEY) !== "off"; } catch (err) { on = true; }
+    function apply() {
+      document.documentElement.classList.toggle("learner", on);
+      const btn = $("#learner-toggle");
+      btn.setAttribute("aria-checked", String(on));
+      btn.title = on ? "Learner mode is on: dotted terms explain themselves on hover, focus or tap"
+        : "Learner mode is off: switch it on to see plain-English explanations of technical terms";
+      $$(".term").forEach((t) => { t.tabIndex = on ? 0 : -1; });
+    }
+    function set(value) {
+      on = value;
+      try { localStorage.setItem(KEY, on ? "on" : "off"); } catch (err) { /* private browsing: keep it for this visit */ }
+      apply();
+      if (!on) Terms.hide();
+    }
+    function init() {
+      $("#learner-toggle").addEventListener("click", () => set(!on));
+      apply();
+    }
+    return { init, isOn: () => on };
+  })();
+  const term = (key, text) => `<dfn class="term" data-term="${key}" tabindex="${Learner.isOn() ? 0 : -1}">${esc(text || GLOSSARY[key][0])}</dfn>`;
 
   const Terms = (() => {
     const tip = $("#term-tip");
     let current = null;
     function show(el) {
       const entry = GLOSSARY[el.dataset.term];
-      if (!entry) return;
+      if (!entry || !Learner.isOn()) return;
       current = el;
       tip.innerHTML = `<b>${esc(entry[0])}</b>: ${esc(entry[1])}`;
       tip.hidden = false;
       const r = el.getBoundingClientRect();
       const top = r.bottom + 8 + tip.offsetHeight > window.innerHeight ? r.top - tip.offsetHeight - 8 : r.bottom + 8;
       tip.style.left = `${clamp(r.left, 8, window.innerWidth - tip.offsetWidth - 8)}px`;
-      tip.style.top = `${top}px`;
+      tip.style.top = `${Math.max(8, top)}px`;
     }
     function hide() { tip.hidden = true; current = null; }
+    function renderGlossary() {
+      const list = $("#glossary-list"), filter = $("#glossary-filter"), count = $("#glossary-count");
+      const entries = Object.entries(GLOSSARY).sort((a, b) => a[1][0].localeCompare(b[1][0]));
+      list.innerHTML = entries.map(([key, [name, text]]) => `<div id="g-${key}" data-text="${esc(`${name} ${text}`.toLowerCase())}"><dt>${esc(name)}</dt><dd>${esc(text)}</dd></div>`).join("");
+      const update = () => {
+        const q = filter.value.trim().toLowerCase();
+        let shown = 0;
+        $$("div[data-text]", list).forEach((row) => { const hit = !q || row.dataset.text.includes(q); row.hidden = !hit; if (hit) shown += 1; });
+        count.textContent = q ? (shown ? `${shown} of ${entries.length} terms` : `No term matches “${filter.value.trim()}”.`) : `${entries.length} terms`;
+      };
+      filter.addEventListener("input", update);
+      update();
+    }
     function init() {
       document.addEventListener("mouseover", (e) => { const t = e.target.closest(".term"); if (t) show(t); });
       document.addEventListener("mouseout", (e) => { if (e.target.closest(".term")) hide(); });
@@ -307,11 +362,34 @@ function blindspotMain() {
       });
       window.addEventListener("scroll", hide, { passive: true });
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
-      $("#glossary").innerHTML = Object.values(GLOSSARY)
-        .map(([name, text]) => `<div><dt>${esc(name)}</dt><dd>${esc(text)}</dd></div>`).join("");
+      renderGlossary();
     }
-    return { init };
+    return { init, hide };
   })();
+
+  // Copy text to the clipboard, with a fallback for pages without the async clipboard API.
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+    } catch (err) { /* use the fallback below */ }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+  function flash(button, text) {
+    if (!button.dataset.label) button.dataset.label = button.textContent;
+    button.textContent = text;
+    clearTimeout(Number(button.dataset.timer || 0));
+    button.dataset.timer = String(setTimeout(() => { button.textContent = button.dataset.label; }, 1600));
+  }
 
   // =====================================================================
   // Alpha-5 and TLE formatting (a port of blindspot/tle.py, used for display)
@@ -327,11 +405,22 @@ function blindspotMain() {
     for (const ch of line.slice(0, 68)) { if (ch >= "0" && ch <= "9") total += Number(ch); else if (ch === "-") total += 1; }
     return total % 10;
   }
-  function fmtEpoch(ms) {
-    const d = new Date(ms);
-    const start = Date.UTC(d.getUTCFullYear(), 0, 1);
-    const doy = Math.round(((ms - start) / 86400000 + 1) * 1e8) / 1e8;
-    return String(d.getUTCFullYear() % 100).padStart(2, "0") + doy.toFixed(8).padStart(12, "0");
+  // TLE epoch field (YYDDD.DDDDDDDD) from integer microseconds since 1970, as blindspot/tle.py writes it.
+  function fmtEpoch(us) {
+    const year = new Date(Math.floor(us / 1000)).getUTCFullYear();
+    const doy = (us - Date.UTC(year, 0, 1) * 1000) / 86400e6 + 1;
+    return String(year % 100).padStart(2, "0") + doy.toFixed(8).padStart(12, "0");
+  }
+  // OMM EPOCH text (CelesTrak style, microseconds, UTC) from integer microseconds since 1970.
+  function ommEpoch(us) {
+    const ms = Math.floor(us / 1000);
+    return new Date(ms).toISOString().slice(0, 19) + "." + String(us - Math.floor(us / 1e6) * 1e6).padStart(6, "0");
+  }
+  // "2026-12-11T18:44:58.486272+00:00" -> integer microseconds since 1970, without losing the microseconds.
+  function isoToUs(text) {
+    const m = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?/.exec(String(text || ""));
+    if (!m) return NaN;
+    return Date.parse(`${m[1]}Z`) * 1000 + Number((m[2] || "").padEnd(6, "0"));
   }
   function fmtAssumed(v) {
     if (Math.abs(v) >= 1) return null;
@@ -340,7 +429,10 @@ function blindspotMain() {
   function fmtExponent(v) {
     if (!v) return " 00000-0";
     let exp = Math.floor(Math.log10(Math.abs(v))) + 1;
-    let mant = Math.round((Math.abs(v) / 10 ** exp) * 100000);
+    // Round half to even, as Python's round() in blindspot/tle.py does, so both write identical TLEs.
+    // Number("1e-5") is the correctly rounded power of ten; 10 ** -5 is one bit off in JavaScript.
+    const x = (Math.abs(v) / Number(`1e${exp}`)) * 100000;
+    let mant = Math.abs(x - Math.trunc(x)) === 0.5 ? 2 * Math.round(x / 2) : Math.round(x);
     if (mant >= 100000) { mant = Math.floor(mant / 10); exp += 1; }
     if (exp < -9 || exp > 9) return null;
     return (v < 0 ? "-" : " ") + String(mant).padStart(5, "0") + (exp < 0 ? "-" : "+") + Math.abs(exp);
@@ -354,8 +446,8 @@ function blindspotMain() {
     if (!o.full) return null;
     const sat = alpha5Encode(o.catnr);
     const dot = fmtAssumed(o.mmDot), ddot = fmtExponent(o.mmDdot), bstar = fmtExponent(o.bstar);
-    if (!sat || dot === null || ddot === null || bstar === null || !Number.isFinite(o.epochMs)) return null;
-    const l1 = `1 ${sat}U ${fmtIntl(o.objectId)} ${fmtEpoch(o.epochMs)} ${dot} ${ddot} ${bstar} 0 ${String(o.elset % 10000).padStart(4)}`;
+    if (!sat || dot === null || ddot === null || bstar === null || !Number.isFinite(o.epochUs)) return null;
+    const l1 = `1 ${sat}U ${fmtIntl(o.objectId)} ${fmtEpoch(o.epochUs)} ${dot} ${ddot} ${bstar} 0 ${String(o.elset % 10000).padStart(4)}`;
     const l2 = `2 ${sat} ${o.inc.toFixed(4).padStart(8)} ${o.raanDeg.toFixed(4).padStart(8)} ${o.ecc.toFixed(7).slice(2)} `
       + `${o.argpDeg.toFixed(4).padStart(8)} ${o.maDeg.toFixed(4).padStart(8)} ${o.meanMotion.toFixed(8).padStart(11)}${String(o.rev % 100000).padStart(5)}`;
     if (l1.length !== 68 || l2.length !== 68) return null;
@@ -528,15 +620,54 @@ function blindspotMain() {
       ${lib.versions.map((v) => `<div class="view__row"><span class="mono">${esc(v.version)}</span><span>${viewLine(v, catnr, a5)}</span></div>`).join("")}</div>`).join("")}</div>
       <p class="note">Measured on #${esc(auditTarget ? auditTarget.catalog_number : SIX)}; every six-digit object is encoded the same way.</p>`;
   }
+  // The object's OMM record with every element we keep from CelesTrak's GP JSON, in CelesTrak's key order.
+  function ommRecord(o) {
+    return [
+      ["OBJECT_NAME", o.name], ["OBJECT_ID", o.objectId || ""], ["EPOCH", ommEpoch(o.epochUs)],
+      ["MEAN_MOTION", o.meanMotion], ["ECCENTRICITY", o.ecc], ["INCLINATION", o.inc], ["RA_OF_ASC_NODE", o.raanDeg],
+      ["ARG_OF_PERICENTER", o.argpDeg], ["MEAN_ANOMALY", o.maDeg], ["NORAD_CAT_ID", o.catnr],
+      ["ELEMENT_SET_NO", o.elset], ["REV_AT_EPOCH", o.rev], ["BSTAR", o.bstar],
+      ["MEAN_MOTION_DOT", o.mmDot], ["MEAN_MOTION_DDOT", o.mmDdot],
+    ];
+  }
+  const jsonValue = (v) => (typeof v === "string" ? JSON.stringify(v) : String(v));
+  function ommText(o) {
+    return `{\n${ommRecord(o).map(([k, v]) => `  "${k}": ${jsonValue(v)}`).join(",\n")}\n}`;
+  }
   function ommHtml(o) {
-    const rows = [["OBJECT_NAME", JSON.stringify(o.name)], ["OBJECT_ID", JSON.stringify(o.objectId || "")],
-      ["EPOCH", JSON.stringify(String(o.epoch || "").replace("+00:00", ""))], ["NORAD_CAT_ID", String(o.catnr), true],
-      ["MEAN_MOTION", String(o.meanMotion)], ["ECCENTRICITY", String(o.ecc)], ["INCLINATION", String(o.inc)]];
-    return `{\n${rows.map(([k, v, hot]) => `  <span class="code-key">"${k}"</span>: <span class="${hot ? "code-hot" : v.startsWith('"') ? "code-str" : "code-num"}">${esc(v)}</span>`).join(",\n")},\n  <span class="tk-dim">…</span>\n}`;
+    return `{\n${ommRecord(o).map(([k, v]) => `  <span class="code-key">"${k}"</span>: <span class="${k === "NORAD_CAT_ID" ? "code-hot" : typeof v === "string" ? "code-str" : "code-num"}">${esc(jsonValue(v))}</span>`).join(",\n")}\n}`;
+  }
+  function tleText(o) {
+    const tle = objectTle(o);
+    return tle ? `${o.name}\n${tle[0]}\n${tle[1]}` : null;
+  }
+  // Both records side by side, each with its status and a copy button.
+  function recordsHtml(o) {
+    const six = o.catnr >= SIX;
+    const tle = objectTle(o);
+    const tleStatus = !tle
+      ? (o.catnr > ALPHA5_MAX ? "No TLE possible: the number is above 339999, the largest Alpha-5 can write." : "This object's data can't be written in the TLE layout.")
+      : six
+        ? `${term("alpha5")} form, as Space-Track writes it. ${term("celestrak")} publishes this object as OMM only, so this TLE is rebuilt here from the OMM record.`
+        : "Rebuilt here from the OMM record, in the standard TLE layout. The five-digit number fits as it is.";
+    return `<div class="records">
+        <div class="record">
+          <div class="record__head"><span class="record__title">${term("tle", "TLE")} <span class="record__tag ${six ? "is-six" : ""}">${six ? (tle ? "legacy · Alpha-5" : "legacy · not possible") : "legacy · five digits"}</span></span>
+            ${tle ? `<button class="link-btn record__copy" type="button" data-copy="tle" data-catnr="${o.catnr}">Copy</button>` : ""}</div>
+          ${tle ? `<pre class="codebox">${tleHtml(tle[0])}\n${tleHtml(tle[1])}</pre>` : ""}
+          <p class="record__note">${tleStatus}</p>
+        </div>
+        <div class="record">
+          <div class="record__head"><span class="record__title">${term("omm", "OMM")} <span class="record__tag">modern · JSON</span></span>
+            <button class="link-btn record__copy" type="button" data-copy="omm" data-catnr="${o.catnr}">Copy</button></div>
+          <pre class="codebox codebox--omm">${ommHtml(o)}</pre>
+          <p class="record__note">Every element from ${term("celestrak")}'s GP record. NORAD_CAT_ID is a plain number, so any size fits.</p>
+        </div>
+      </div>`;
   }
 
   // Details below the headline facts: number slots, catalog facts, live position, orbit, library views, TLE and OMM.
-  function objectDetailHtml(o, { views = [], auditTarget = null, onMap = true } = {}) {
+  function objectDetailHtml(o, { views = [], auditTarget = null, onMap = true, records = true } = {}) {
     const six = o.catnr >= SIX;
     const a5 = alpha5Encode(o.catnr);
     const letterValue = a5 && six ? A5.indexOf(a5[0]) + 10 : null;
@@ -557,18 +688,12 @@ function blindspotMain() {
         <div class="detail__section"><p class="eyebrow">Orbit</p>
           <dl class="kv">
             <dt>Type</dt><dd>${esc(orbitClass(o))}</dd>
-            <dt>Perigee – apogee</dt><dd>${num(perigee)} – ${num(apogee)} km</dd>
-            <dt>Inclination</dt><dd>${num(o.inc, 1)}°</dd>
-            <dt>Period</dt><dd>${num(periodMin, 1)} min</dd>
+            <dt>${term("perigee", "Perigee – apogee")}</dt><dd>${num(perigee)} – ${num(apogee)} km</dd>
+            <dt>${term("inclination")}</dt><dd>${num(o.inc, 1)}°</dd>
+            <dt>${term("period", "Period")}</dt><dd>${num(periodMin, 1)} min</dd>
             <dt>Orbit data (${term("epoch")})</dt><dd>${esc(utc(o.epoch))}</dd>
           </dl></div>`;
-      const tle = objectTle(o);
-      if (tle) {
-        code = `<div class="detail__section"><p class="eyebrow">The same orbit, two formats</p>
-          <pre class="codebox"><span class="codebox__label">${six ? "TLE, Alpha-5 form (Space-Track)" : "TLE"}</span>${tleHtml(tle[0])}\n${tleHtml(tle[1])}</pre>
-          <pre class="codebox"><span class="codebox__label">OMM (JSON, CelesTrak)</span>${ommHtml(o)}</pre>
-          ${six ? '<p class="note" style="margin:0">CelesTrak doesn\'t publish this object as TLE at all. Rebuilt here from its OMM data.</p>' : ""}</div>`;
-      }
+      if (records) code = `<div class="detail__section"><p class="eyebrow">The same orbit, two formats</p>${recordsHtml(o)}</div>`;
     }
     return `<div class="detail">
       <div class="detail__section"><p class="eyebrow">${term("catalog")}</p>${numberBlock}</div>
@@ -605,7 +730,7 @@ function blindspotMain() {
       hits = search(q);
       active = -1;
       results.innerHTML = hits.length
-        ? hits.map((o, i) => `<li role="option"><button type="button" data-i="${i}"><span class="dot ${o.six ? "dot--six" : "dot--five"}"></span><span class="name">${esc(displayName(o.name))}</span><span class="num">${o.catnr}</span></button></li>`).join("")
+        ? hits.map((o, i) => `<li role="option"><button type="button" data-i="${i}"><span class="dot ${o.six ? "dot--six" : "dot--five"}"></span><span class="name">${esc(displayName(o.name))}</span><span class="num">${o.catnr}${o.a5 ? ` · ${o.a5}` : ""}</span></button></li>`).join("")
         : `<li class="empty">No active satellite matches “${esc(q)}”.</li>`;
       results.hidden = false;
       $$("[data-i]", results).forEach((b) => b.addEventListener("mousedown", (e) => { e.preventDefault(); pick(Number(b.dataset.i)); }));
@@ -627,9 +752,7 @@ function blindspotMain() {
         if (!q) return;
         hits = search(q);
         if (active >= 0 && hits[active]) { pick(active); return; }
-        const exact = /^\d+$/.test(q) ? hits.find((o) => o.catnr === Number(q)) : null;
-        if (exact) { hits = [exact]; pick(0); }
-        else if (hits.length) pick(0);
+        if (hits.length) pick(0);
         else onMiss(q);
       },
     };
@@ -670,10 +793,13 @@ function blindspotMain() {
       const i = Number(f("inclination")) * DEG, raan = Number(f("ra_of_asc_node")) * DEG, w = Number(f("arg_of_pericenter")) * DEG;
       const cO = Math.cos(raan), sO = Math.sin(raan), cw = Math.cos(w), sw = Math.sin(w), ci = Math.cos(i), si = Math.sin(i);
       const catnr = Number(f("catalog_number"));
-      const epochMs = f("epoch") !== undefined ? Date.parse(f("epoch")) : Number(f("epoch_s")) * 1000;
+      const epochUs = f("epoch") !== undefined ? isoToUs(f("epoch"))
+        : f("epoch_us") !== undefined ? Number(f("epoch_us")) : Number(f("epoch_s")) * 1e6;
+      const epochMs = epochUs / 1000;
+      const a5 = catnr >= SIX ? alpha5Encode(catnr) : null;
       return {
-        catnr, name: f("name") || `#${catnr}`, objectId: f("object_id"), type: f("type"),
-        owner: f("owner"), launch: f("launch_date"), epochMs, epoch: new Date(epochMs).toISOString().replace(".000Z", "+00:00"),
+        catnr, a5, name: f("name") || `#${catnr}`, objectId: f("object_id"), type: f("type"),
+        owner: f("owner"), launch: f("launch_date"), epochUs, epochMs, epoch: `${ommEpoch(epochUs)}+00:00`,
         inc: Number(f("inclination")), ecc: e, meanMotion: Number(f("mean_motion")),
         raanDeg: Number(f("ra_of_asc_node")), argpDeg: Number(f("arg_of_pericenter")), maDeg: Number(f("mean_anomaly")),
         full: fields.bstar !== undefined,
@@ -683,7 +809,7 @@ function blindspotMain() {
         six: catnr >= SIX, n, e, a, b: a * Math.sqrt(1 - e * e), M0: Number(f("mean_anomaly")) * DEG,
         Px: cO * cw - sO * sw * ci, Py: sO * cw + cO * sw * ci, Pz: sw * si,
         Qx: -cO * sw - sO * cw * ci, Qy: -sO * sw + cO * cw * ci, Qz: cw * si,
-        alpha: 1, search: `${String(f("name") || "").toLowerCase()} ${catnr}`,
+        alpha: 1, search: `${String(f("name") || "").toLowerCase()} ${catnr} ${a5 ? a5.toLowerCase() : ""} ${String(f("object_id") || "").toLowerCase()}`,
       };
     }
     function solveKepler(M, e) {
@@ -726,6 +852,7 @@ function blindspotMain() {
     // The copy's box is measured on resize, so the planet always fits in the space the text leaves free.
     let heroBox = null;
     const stacked = () => W < 900;
+    const callout = $("#globe-callout");
     function measureHero() {
       const navH = $("#top-nav").offsetHeight || 60;
       if (stacked()) {
@@ -733,8 +860,19 @@ function blindspotMain() {
       } else {
         const copy = $("#hero-copy").getBoundingClientRect(), st = stage.getBoundingClientRect();
         const left = Math.max(copy.right - st.left + 24, W * 0.4);
-        heroBox = { left, top: navH, width: Math.max(W - left - 24, 200), height: Math.max(H - navH - 72, 200) };
+        // Leave room under the planet for the callout line, and below that for the legend and controls.
+        heroBox = { left, top: navH, width: Math.max(W - left - 24, 200), height: Math.max(H - navH - 132, 200) };
       }
+      placeCallout();
+    }
+    // The callout sits centred directly beneath the planet's halo, in either layout.
+    function placeCallout() {
+      const width = stacked() ? Math.min(W - 32, 560) : Math.min(heroBox.width - 40, 520);
+      const hR = Math.min(heroBox.width, heroBox.height) / 2;
+      callout.style.width = `${width}px`;
+      callout.style.left = `${heroBox.left + (heroBox.width - width) / 2}px`;
+      callout.style.top = `${heroBox.top + heroBox.height / 2 + hR + 6}px`;
+      stage.style.setProperty("--callout-h", `${callout.offsetHeight}px`);
     }
     function layoutAt(t) {
       if (!heroBox) measureHero();
@@ -897,6 +1035,12 @@ function blindspotMain() {
         ctx.beginPath(); ctx.arc(x, y, 7 + pulse, 0, TWO_PI); ctx.stroke();
         ctx.strokeStyle = `rgba(${color},0.45)`;
         ctx.beginPath(); ctx.arc(x, y, 13 + pulse, 0, TWO_PI); ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(244,241,255,0.85)"; ctx.lineWidth = 1;
+      for (const n of Bookmarks.numbers()) {
+        const i = byNumber.get(n);
+        if (i === undefined || i === selected || !onScreen[i] || objs[i].alpha < 0.3) continue;
+        ctx.beginPath(); ctx.arc(scr[i * 3], scr[i * 3 + 1], 4.5, 0, TWO_PI); ctx.stroke();
       }
       ctx.font = "500 10.5px ui-monospace, Menlo, Consolas, monospace";
       for (const [n, label] of LABELLED) {
@@ -1099,27 +1243,63 @@ function blindspotMain() {
         <div class="legend-row"><span class="dot dot--five"></span>Older tools can see these <b>${num(counts.five_digit_active)}</b></div>
         <div class="legend-row"><span class="dot dot--six"></span>Older tools can't see these <b>${mode === "legacy" ? "hidden" : num(counts.six_digit_active)}</b></div>
         <div class="legend-row"><button class="link-btn" type="button" id="legacy-toggle">${mode === "legacy" ? "Show every satellite again" : "See the sky as older software does"}</button></div>
+        ${Bookmarks.numbers().length ? '<div class="legend-row"><span class="dot dot--ring"></span>Your bookmarks</div>' : ""}
         <div class="legend-note">Every satellite in CelesTrak's active list: ${num(pct, 1)}% have six-digit numbers.</div>`;
       $("#legacy-toggle").addEventListener("click", () => setMode(mode === "legacy" ? "all" : "legacy"));
     }
 
+    // What a query is: a catalog number (OMM, or a zero-padded TLE field), an Alpha-5 TLE ID, a pasted TLE line,
+    // a COSPAR ID (1998-067A or the TLE form 98067A), or part of a name.
+    function parseQuery(q) {
+      let text = q.trim();
+      const tleLine = /^[12]\s+([0-9A-Z]{5})/i.exec(text);
+      if (tleLine && text.length > 20) text = tleLine[1];
+      if (/^\d{1,9}$/.test(text)) return { kind: "number", n: Number(text), text };
+      if (/^[A-Z]\d{4}$/i.test(text)) {
+        const letter = text[0].toUpperCase();
+        if (letter === "I" || letter === "O") return { kind: "bad-alpha5", text };
+        return { kind: "alpha5", n: (A5.indexOf(letter) + 10) * 10000 + Number(text.slice(1)), text: text.toUpperCase() };
+      }
+      let m = /^(\d{4})-?(\d{3})([A-Z]{0,3})$/i.exec(text);
+      if (!m && (m = /^(\d{2})(\d{3})([A-Z]{1,3})$/i.exec(text))) m = [m[0], `${Number(m[1]) < 57 ? 20 : 19}${m[1]}`, m[2], m[3]];
+      if (m) return { kind: "cospar", id: `${m[1]}-${m[2]}${m[3].toUpperCase()}`, text };
+      return { kind: "name", text: text.toLowerCase() };
+    }
     function search(q) {
-      const query = q.trim().toLowerCase();
-      if (!query) return [];
+      const query = parseQuery(q);
+      if (!query.text) return [];
       const out = [];
-      if (/^\d+$/.test(query)) {
-        const exact = byNumber.get(Number(query));
-        if (exact !== undefined) out.push(objs[exact]);
+      const add = (i) => { if (i !== undefined && !out.includes(objs[i])) out.push(objs[i]); };
+      if (query.kind === "number" || query.kind === "alpha5") add(byNumber.get(query.n));
+      if (query.kind === "bad-alpha5") return [];
+      if (query.kind === "cospar") {
+        for (let i = 0; i < objs.length && out.length < 8; i += 1) if ((objs[i].objectId || "").toUpperCase().startsWith(query.id)) add(i);
+        return out;
       }
-      for (let i = 0; i < objs.length && out.length < 8; i += 1) {
-        if (objs[i].search.includes(query) && !out.includes(objs[i])) out.push(objs[i]);
+      if (query.kind === "number") {
+        // A zero-padded number is a TLE field ("00005" is #5): exact match only. Otherwise also offer
+        // numbers that start with these digits ("1000" finds 100000 onwards).
+        if (!query.text.startsWith("0")) {
+          for (let i = 0; i < objs.length && out.length < 8; i += 1) if (String(objs[i].catnr).startsWith(query.text)) add(i);
+        }
+        return out;
       }
+      const needle = query.kind === "name" ? query.text : q.trim().toLowerCase();
+      for (let i = 0; i < objs.length && out.length < 8; i += 1) if (objs[i].search.includes(needle)) add(i);
       return out;
     }
     function missMessage(q) {
-      return /^\d+$/.test(q)
-        ? `#${q} isn't one of the ${num(objs.length)} active satellites on the globe. Debris, rocket bodies and re-entered objects aren't shown.`
-        : `No active satellite matches “${q}”.`;
+      const query = parseQuery(q);
+      const total = num(objs.length);
+      if (query.kind === "bad-alpha5") return `“${q.trim()}” isn't an Alpha-5 ID: Alpha-5 skips the letters I and O, because they look like 1 and 0.`;
+      if (query.kind === "number" || query.kind === "alpha5") {
+        const n = query.n;
+        if (n >= 70000 && n < SIX) return `#${n} is in the range 70000–99999, reserved for temporary analyst IDs, so no permanent satellite has it.`;
+        const forms = n >= SIX ? (n <= ALPHA5_MAX ? ` (TLE form ${alpha5Encode(n)})` : " (too big for any TLE: OMM only)") : "";
+        return `#${n}${forms} isn't one of the ${total} active satellites on the globe. Debris, rocket bodies, re-entered and not-yet-catalogued objects aren't shown.`;
+      }
+      if (query.kind === "cospar") return `No active satellite on the globe has the COSPAR ID ${query.id}.`;
+      return `No active satellite matches “${q.trim()}”. Try a catalog number, an Alpha-5 ID such as A0000, or a COSPAR ID such as 2026-067.`;
     }
     function randomSix() {
       const six = [];
@@ -1131,24 +1311,26 @@ function blindspotMain() {
       const o = objs[i];
       panel.innerHTML = `
         <div class="sat-panel__head"><p class="eyebrow">Selected satellite</p><button class="icon-btn" type="button" id="sky-close" aria-label="Close and return to the overview">×</button></div>
-        <h2 class="sat-panel__name">${esc(displayName(o.name))}</h2>
-        <p class="sat-panel__desc">${describe(o)}</p>
-        ${formatsHtml(o)}
-        <div class="sat-panel__links">
-          <button class="link-btn" type="button" id="sky-another">Pick another one →</button>
-          ${LIVE ? '<button class="link-btn" type="button" data-act="pass">Check its next pass →</button>' : ""}
-        </div>
         <form class="sat-panel__find" id="panel-find" role="search" autocomplete="off">
           <div class="finder__field">
-            <label class="visually-hidden" for="panel-search">Find another satellite</label>
-            <input class="finder__input" id="panel-search" type="search" placeholder="Find another: number or name">
+            <label class="visually-hidden" for="panel-search">Find another satellite by catalog number, Alpha-5 ID, COSPAR ID or name</label>
+            <input class="finder__input" id="panel-search" type="search" placeholder="Search again: 25544, A0000, 2026-067…">
             <ul class="finder__results" id="panel-results" role="listbox" hidden></ul>
           </div>
           <button class="btn btn--small" type="submit">Find</button>
         </form>
         <p class="finder__msg" id="panel-msg" role="status"></p>
+        <h2 class="sat-panel__name">${esc(displayName(o.name))}</h2>
+        <p class="sat-panel__desc">${describe(o)}</p>
+        <div class="sat-panel__actions">
+          ${Bookmarks.buttonHtml(o)}
+          <button class="link-btn" type="button" id="sky-another">Pick another one →</button>
+          ${LIVE ? '<button class="link-btn" type="button" data-act="pass">Check its next pass →</button>' : ""}
+        </div>
+        ${formatsHtml(o)}
+        ${recordsHtml(o)}
         <details class="more"><summary>Position, orbit and how each library reads it</summary>
-          ${objectDetailHtml(o, { views, auditTarget })}
+          ${objectDetailHtml(o, { views, auditTarget, records: false })}
         </details>`;
       $("#sky-close").addEventListener("click", deselect);
       $("#sky-another").addEventListener("click", () => select(randomSix()));
@@ -1158,6 +1340,7 @@ function blindspotMain() {
         search, onPick: (hit) => select(byNumber.get(hit.catnr)), onMiss: (q) => { $("#panel-msg").textContent = missMessage(q); },
       });
       $("#panel-find").addEventListener("submit", (e) => { e.preventDefault(); $("#panel-msg").textContent = ""; finder.submit(); });
+      panel.scrollTop = 0;
       fillLive(panel, o, simTime);
     }
     function select(i, { flyTo = true } = {}) {
@@ -1238,8 +1421,14 @@ function blindspotMain() {
       select(i);
       return true;
     }
+    function refresh() {
+      if (!ready) return;
+      renderLegend();
+      if (selected >= 0) $$("[data-bookmark]", panel).forEach((b) => Bookmarks.paint(b));
+      if (!rafId) drawFrame(performance.now(), true);
+    }
     return {
-      init, setActive, selectByNumber, ready: readyPromise, fillLive,
+      init, setActive, selectByNumber, ready: readyPromise, fillLive, refresh,
       get: (n) => { const i = byNumber.get(Number(n)); return i === undefined ? null : objs[i]; },
       context: () => ({ views, auditTarget, counts }),
     };
@@ -1264,10 +1453,11 @@ function blindspotMain() {
       body.innerHTML = `<h2 class="sat-panel__name">${esc(displayName(item.name))}</h2>
         <p class="sat-panel__desc">${describe(item)}</p>${formatsHtml(item)}
         <div class="detail__actions">
+          ${o ? Bookmarks.buttonHtml(o) : ""}
           ${o ? '<button class="btn btn--light btn--small" type="button" data-act="map">Show on the globe</button>' : ""}
           ${LIVE && o ? '<button class="btn btn--small" type="button" data-act="pass">Check its next pass</button>' : ""}
         </div>
-        <div class="more">${objectDetailHtml(item, { views, auditTarget, onMap: !!o })}</div>`;
+        <div class="more">${objectDetailHtml(o || item, { views, auditTarget, onMap: !!o })}</div>`;
       root.hidden = false;
       $("#drawer-close").focus();
       clearInterval(timer);
@@ -1289,6 +1479,138 @@ function blindspotMain() {
     }
     return { init, open };
   })();
+
+  // =====================================================================
+  // Bookmarks: saved satellites, kept in this browser's local storage
+  // =====================================================================
+  const Bookmarks = (() => {
+    const KEY = "blindspot-bookmarks";
+    let list = [], storageOk = true;
+    function read() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(KEY) || "[]");
+        list = Array.isArray(raw) ? raw.filter((b) => b && Number.isInteger(b.catnr) && b.catnr > 0)
+          .map((b) => ({ catnr: b.catnr, name: String(b.name || `#${b.catnr}`), savedAt: String(b.savedAt || "") })) : [];
+      } catch (err) { list = []; storageOk = false; }
+    }
+    function write() {
+      try { localStorage.setItem(KEY, JSON.stringify(list)); storageOk = true; } catch (err) { storageOk = false; }
+    }
+    const has = (catnr) => list.some((b) => b.catnr === catnr);
+    const numbers = () => list.map((b) => b.catnr);
+    function changed() {
+      write();
+      updateCount();
+      $$("[data-bookmark]").forEach(paint);
+      Sky.refresh();
+      render();
+    }
+    function toggle(o) {
+      if (has(o.catnr)) list = list.filter((b) => b.catnr !== o.catnr);
+      else list.unshift({ catnr: o.catnr, name: o.name, savedAt: new Date().toISOString() });
+      changed();
+    }
+    function remove(catnr) { list = list.filter((b) => b.catnr !== catnr); changed(); }
+    function buttonHtml(o) {
+      const on = has(o.catnr);
+      return `<button class="btn btn--small bookmark-btn${on ? " is-on" : ""}" type="button" data-bookmark="${o.catnr}" aria-pressed="${on}" title="${on ? "Remove from your bookmarks" : "Save to your bookmarks"}">${on ? "★ Bookmarked" : "☆ Bookmark"}</button>`;
+    }
+    function paint(btn) {
+      const on = has(Number(btn.dataset.bookmark));
+      btn.setAttribute("aria-pressed", String(on));
+      btn.classList.toggle("is-on", on);
+      btn.textContent = on ? "★ Bookmarked" : "☆ Bookmark";
+      btn.title = on ? "Remove from your bookmarks" : "Save to your bookmarks";
+    }
+    function updateCount() {
+      const badge = $("#bookmark-count");
+      badge.hidden = !list.length;
+      badge.textContent = list.length ? String(list.length) : "";
+      badge.setAttribute("aria-label", `${list.length} saved`);
+    }
+    function card(b) {
+      const o = Sky.get(b.catnr);
+      const saved = b.savedAt ? `saved ${esc(niceDate(b.savedAt))}` : "";
+      if (!o) {
+        return `<article class="card bm"><div class="bm__head"><h3 class="bm__name">${esc(displayName(b.name))}</h3><span class="bm__ids mono">#${b.catnr}</span></div>
+          <p class="bm__meta">Not in the current active-satellite list: it may have re-entered or stopped being tracked as active. ${saved}</p>
+          <div class="bm__actions"><button class="link-btn" type="button" data-bm-remove="${b.catnr}">Remove</button></div></article>`;
+      }
+      const meta = [o.type, o.owner ? ownerName(o.owner) : "", o.launch ? `launched ${niceDate(o.launch)}` : "", `orbit data ${niceDate(o.epoch)}`]
+        .filter(Boolean).map(esc).join(" · ");
+      const status = o.six
+        ? (o.a5 ? `Six-digit: in TLE form it is <b class="mono pink">${o.a5}</b>, and it is missing from CelesTrak's TLE files.` : "Six-digit and above 339999: OMM only.")
+        : "Five-digit: fits the old format, so every tool reads it.";
+      return `<article class="card bm">
+          <div class="bm__head"><span class="dot ${o.six ? "dot--six" : "dot--five"}"></span><h3 class="bm__name">${esc(displayName(o.name))}</h3>
+            <span class="bm__ids mono">#${o.catnr}${o.a5 ? ` · ${o.a5}` : ""}</span></div>
+          <p class="bm__meta">${meta}${saved ? ` · ${saved}` : ""}</p>
+          <p class="bm__status">${status}</p>
+          <div class="bm__actions">
+            <button class="btn btn--light btn--small" type="button" data-bm-show="${o.catnr}">Show on the globe</button>
+            ${objectTle(o) ? `<button class="link-btn" type="button" data-copy="tle" data-catnr="${o.catnr}">Copy TLE</button>` : ""}
+            <button class="link-btn" type="button" data-copy="omm" data-catnr="${o.catnr}">Copy OMM</button>
+            <button class="link-btn" type="button" data-bm-remove="${o.catnr}">Remove</button>
+          </div>
+        </article>`;
+    }
+    async function render() {
+      const body = $("#bookmarks-body");
+      await Sky.ready;
+      const note = storageOk ? "" : '<p class="note">This browser blocks local storage, so bookmarks last only until you close the tab.</p>';
+      if (!list.length) {
+        body.innerHTML = `${note}<div class="card bm-empty">
+            <p class="bm-empty__title">No saved satellites yet.</p>
+            <p>Click any dot on the globe, or search for one, then press <b>☆ Bookmark</b> in its panel. Saved satellites get a thin ring on the globe.</p>
+            <div class="bm__actions"><a class="btn btn--light btn--small" href="#top">Open the globe</a>
+              <button class="link-btn" type="button" data-bm-show="${SIX}">Start with SARAMAGO (#100000) →</button></div>
+          </div>`;
+        return;
+      }
+      const six = list.filter((b) => b.catnr >= SIX).length;
+      body.innerHTML = `${note}<div class="bm-bar">
+          <p class="note">${num(list.length)} saved · ${num(six)} with six-digit numbers · newest first</p>
+          <div class="bm__actions"><button class="link-btn" type="button" id="bm-copy-all">Copy all as OMM JSON</button>
+            <button class="link-btn" type="button" id="bm-clear">Remove all</button></div>
+        </div>
+        <div class="bm-list">${list.map(card).join("")}</div>`;
+      $("#bm-copy-all").addEventListener("click", async (e) => {
+        const records = list.map((b) => Sky.get(b.catnr)).filter(Boolean).map((o) => Object.fromEntries(ommRecord(o)));
+        flash(e.currentTarget, (await copyText(JSON.stringify(records, null, 2))) ? `Copied ${records.length}` : "Copy failed");
+      });
+      $("#bm-clear").addEventListener("click", () => {
+        if (window.confirm(`Remove all ${list.length} bookmarks from this browser?`)) { list = []; changed(); }
+      });
+    }
+    function init() {
+      read();
+      updateCount();
+      document.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-bookmark]");
+        if (btn) { const o = Sky.get(Number(btn.dataset.bookmark)); if (o) toggle(o); return; }
+        const show = e.target.closest("[data-bm-show]");
+        if (show) { Router.go("top"); Sky.ready.then(() => Sky.selectByNumber(Number(show.dataset.bmShow))); return; }
+        const rm = e.target.closest("[data-bm-remove]");
+        if (rm) remove(Number(rm.dataset.bmRemove));
+      });
+      // Another tab changed the bookmarks: follow it.
+      window.addEventListener("storage", (e) => { if (e.key === KEY) { read(); updateCount(); $$("[data-bookmark]").forEach(paint); Sky.refresh(); render(); } });
+      render();
+    }
+    return { init, buttonHtml, paint, numbers, has };
+  })();
+
+  // Copy buttons for TLE and OMM records, wherever they appear.
+  function bindCopyButtons() {
+    document.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-copy]");
+      if (!btn) return;
+      const o = Sky.get(Number(btn.dataset.catnr));
+      const text = o ? (btn.dataset.copy === "tle" ? tleText(o) : ommText(o)) : null;
+      if (!text) { flash(btn, "Not available"); return; }
+      flash(btn, (await copyText(text)) ? "Copied ✓" : "Copy failed");
+    });
+  }
 
   // =====================================================================
   // The evidence
@@ -1539,9 +1861,11 @@ function blindspotMain() {
     pass: "it read the satellite correctly", raw_id: "it kept the catalog number as text", wrong_id: "it showed a different satellite number, with no error",
     bad_orbit: "the orbit came out wrong", crash: "it showed an error", unsupported: "it skipped the satellite without showing any error", not_tested: "the result wasn't recorded",
   };
-  function gpredictText() {
+  // brief: one sentence and the evidence link. The full notes (steps and the ISS control) are shown once,
+  // on Gpredict's library card and in the hand-tested table.
+  function gpredictText({ brief = false } = {}) {
     const m = gpredictManual();
-    if (m) return `Hand-tested Gpredict ${esc(m.version)} with SARAMAGO's TLE: ${esc(MANUAL_OUTCOME[m.alpha5] || m.alpha5)}.${m.notes ? ` ${esc(m.notes)}` : ""}${evidenceLink(m)}`;
+    if (m) return `Hand-tested Gpredict ${esc(m.version)} with SARAMAGO's TLE: ${esc(MANUAL_OUTCOME[m.alpha5] || m.alpha5)}.${m.notes && !brief ? ` ${esc(m.notes)}` : ""}${evidenceLink(m)}`;
     return LIVE && CAN_ACT
       ? "Not hand-tested yet. Import SARAMAGO's TLE (shown above) into Gpredict 2.7, take a screenshot, then record it with <code>python -m blindspot record-manual --tool Gpredict --version 2.7 --alpha5 &lt;result&gt; --evidence-file shot.png</code>."
       : "Not hand-tested yet.";
@@ -1590,7 +1914,7 @@ function blindspotMain() {
     if (gpredict && ["fix_merged", "fix_pending", "not_started"].includes(gpredict.status)) {
       const merged = gpredict.fix_pr ? `It merged its fix (${link(gpredict.fix_pr.url, `PR #${gpredict.fix_pr.number}`)}) on ${esc(niceDate(gpredict.fix_pr.merged_at))}, but ${gpredict.fix_released_in ? `only release ${esc(gpredict.fix_released_in)} has it` : "no release includes it yet"}.` : "It has no merged fix we could find.";
       items.push(["bad", gpredict.status === "fix_merged" ? "Unreleased" : STATUS_LABEL[gpredict.status][0], "Desktop trackers lag behind",
-        `Gpredict is used by many radio amateurs. ${merged} ${gpredictText()}`]);
+        `Gpredict is used by many radio amateurs. ${merged} ${gpredictText({ brief: true })}`]);
     }
     items.push(["bad", census ? num(census.blind_in_orbit) : "All", "CelesTrak's TLE files leave them out",
       `CelesTrak publishes six-digit objects only as ${term("omm")} (JSON, XML, CSV, KVN), never as TLE (${link(SOURCES.celestrakFormats, "their docs")}). Software that reads only those TLE files sees none of them, however up to date its parser is.`]);
@@ -1658,7 +1982,10 @@ function blindspotMain() {
       const related = (lib.related_work || []).slice(0, 5);
       const latestOk = lib.latest_tested_verdict === "sees";
       const latest = lib.latest_release ? `<div class="latest"><span>Latest release <span class="mono">${esc(lib.latest_release)}</span>${lib.latest_release_date ? ` · ${esc(niceDate(lib.latest_release_date))}` : ""}</span>
-        ${lib.latest_tested_version ? (latestOk ? st("good", "newest tested works") : st("partial", `newest tested: ${(VERDICT[lib.latest_tested_verdict] || [lib.latest_tested_verdict])[0].toLowerCase()}`)) : st("none", "not tested")}</div>` : "";
+        ${lib.latest_tested_version ? (latestOk ? st("good", "newest tested works") : st("partial", `newest tested: ${(VERDICT[lib.latest_tested_verdict] || [lib.latest_tested_verdict])[0].toLowerCase()}`))
+          : lib.library === "gpredict" && gpredictManual() ? (gpredictManual().alpha5 === "pass" ? st("good", "hand test: reads it")
+            : st("bad", `hand test: ${{ raw_id: "raw ID", wrong_id: "wrong ID", bad_orbit: "bad orbit", crash: "shows an error", unsupported: "skips it", not_tested: "not recorded" }[gpredictManual().alpha5] || esc(gpredictManual().alpha5)}`))
+          : st("none", "not tested")}</div>` : "";
       const errors = (lib.errors || []).map((e) => (typeof e === "string" ? { message: e, detail: e } : e));
       const manual = lib.library === "gpredict" ? `<p class="note" style="margin:0">${gpredictText()}</p>` : "";
       return `<article class="card score-card"><h4>${esc(lib.display_name)}</h4>${st(kind, esc(label))}
@@ -1697,7 +2024,7 @@ function blindspotMain() {
       ["", "1 Aug 2026", `<strong>Jonathan's Space Report No. 858:</strong> “TLE format expired (sort of)”, with advice to move to the JSON format. ${link(SOURCES.jsr, "JSR 858")}`],
       ["", "22 Sep 2026", `<strong>gpconf</strong>, an independent parser test kit, is announced on the Libre Space forum; its author reports findings to eight libraries. ${link(SOURCES.gpconfForum, "Forum post")}`],
       ["", "28 Sep 2026", `<strong>satellite.js</strong> merges a helper to decode Alpha-5 IDs (${link(SOURCES.satjs187, "PR #187")}). Apps have to call it; the catalog number is still returned as text.`],
-      ["", "14 Nov 2026", `<strong>Gpredict merges its Alpha-5 fix</strong> (${link(SOURCES.gpredict446, "PR #446")}), two weeks after the 2.7 release.${gp ? ` ${gpredictText()}` : ""}`],
+      ["", "14 Nov 2026", `<strong>Gpredict merges its Alpha-5 fix</strong> (${link(SOURCES.gpredict446, "PR #446")}), two weeks after the 2.7 release.${gp ? ` ${gpredictText({ brief: true })}` : ""}`],
       ["", "18 Nov 2026", `<strong>SatNOGS DB switches to OMM</strong> and stops storing TLEs. ${link(SOURCES.satnogsDb, "Release notes")}`],
       ["tl--now", `Today · day ${daysSinceHeadline()}`, `<strong>Still unsolved:</strong> old library versions that report the wrong satellite are still installable, satellite.js still hands back “A0000”, and no tested version warns about stale data${DATA.census ? `. ${num(DATA.census.blind_in_orbit)} objects in orbit now have six-digit numbers` : ""}.`],
     ];
@@ -1740,7 +2067,7 @@ function blindspotMain() {
     const maxType = Math.max(1, ...types.map(([, n]) => n));
     const newest = c.newest_blind_objects || [];
     el.innerHTML = `<h3 class="h3">The newest six-digit objects</h3>
-      <div class="grid-2" style="grid-template-columns: 1.6fr 1fr">
+      <div class="grid-2 grid-2--wide">
         <div class="card">
           ${newest.length ? `<p class="scroll-hint">Swipe sideways to see every column →</p><div class="table-wrap"><table>
             <thead><tr><th class="num">Catalog #</th><th>Name</th><th>${term("cospar")}</th><th>Type</th><th>Launched</th><th>Owner</th></tr></thead>
@@ -2463,7 +2790,7 @@ function blindspotMain() {
     function init() {
       $("#intro-globe").addEventListener("click", () => { close(); Router.go("top"); });
       $$("[data-intro-go]").forEach((b) => b.addEventListener("click", () => { close(); Router.go(b.dataset.introGo); }));
-      $("#nav-about").addEventListener("click", open);
+      $("#about-intro").addEventListener("click", open);
       // A click on the backdrop (outside the dialog's box) closes it.
       dlg.addEventListener("click", (e) => {
         if (e.target !== dlg) return;
@@ -2494,6 +2821,7 @@ function blindspotMain() {
       const { view, el } = resolve(id);
       const changed = view !== current;
       if (changed) {
+        Terms.hide(); // a tooltip belongs to the page it was opened on
         views.forEach((v) => { v.hidden = v !== view; v.classList.remove("is-entering"); });
         if (!REDUCED_MOTION && !first) { void view.offsetWidth; view.classList.add("is-entering"); }
         current = view;
@@ -2511,10 +2839,14 @@ function blindspotMain() {
       Sky.setActive(view.id === HOME && !Gate.isOpen());
       if (el) {
         if (el.tagName === "DETAILS") el.open = true;
-        el.scrollIntoView({ block: "start" });
-      } else if (changed) {
+        // Jump at once (a smooth scroll can be cut short by the page change), and again after the next
+        // frame, once anything the page draws on arrival has taken its height.
+        el.scrollIntoView({ block: "start", behavior: "instant" });
+        requestAnimationFrame(() => requestAnimationFrame(() => el.scrollIntoView({ block: "start", behavior: "instant" })));
+      } else {
+        // A new page, or its own nav link pressed again: start at its top.
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-        if (!first && view.id !== HOME) {
+        if (changed && !first && view.id !== HOME) {
           const heading = view.querySelector("h2");
           if (heading) { heading.setAttribute("tabindex", "-1"); heading.focus({ preventScroll: true }); }
         }
@@ -2545,7 +2877,9 @@ function blindspotMain() {
     let resizeTimer = 0;
     window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawStarfield, 150); });
     $$(".js-day").forEach((n) => { n.textContent = daysSinceHeadline(); });
+    Learner.init();
     Terms.init();
+    bindCopyButtons();
     Overflow.init();
     Drawer.init();
     $("#try-input").addEventListener("input", renderTry);
@@ -2609,6 +2943,7 @@ function blindspotMain() {
     Router.init();
     Gate.init((entered) => { if (entered) Intro.open(); Router.show(); });
     Sky.init();
+    Bookmarks.init();
     await loadEvidence();
     Intro.fill();
   }
