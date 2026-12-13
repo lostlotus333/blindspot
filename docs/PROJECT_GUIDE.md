@@ -8,7 +8,6 @@ Contents
 2. [Architecture and data pipeline](#2-architecture-and-data-pipeline)
 3. [Every page, visual and interactive component](#3-every-page-visual-and-interactive-component)
 4. [Competitors and evidence](#4-competitors-and-evidence)
-5. [Manual setup you must do yourself](#5-manual-setup-you-must-do-yourself)
 
 ---
 
@@ -68,7 +67,7 @@ What the audit found (11 versions of three libraries):
 * **python-sgp4 2.14** (released December 2020) and every later version tested (2.20, 2.27) decode Alpha-5 correctly.
 * **Skyfield** reads TLEs through python-sgp4, so its result is python-sgp4's. Each Skyfield version is tested with the sgp4 that was current when it came out (1.48 with sgp4 2.23, 1.55 with sgp4 2.27); both read it correctly.
 * **satellite.js** (the most-used JavaScript SGP4 library) 4.1.4, 5.0.0, 6.0.0 and 7.2.0 all compute the right orbit but return the catalog number as the text `"A0000"`. Any code that looks satellites up by number misses them unless it calls the `alpha5ToNumber` helper added in 7.x. OMM input works from 6.0.0.
-* **Gpredict**, a desktop app, can't be probed automatically; its Alpha-5 fix (pull request #446) was merged on 14 November 2026, two weeks after the 2.7 release, so no release contains it yet. Our hand test of 2.7 (13 Dec 2026, section 5.6): importing SARAMAGO's Alpha-5 TLE from a local file, with "Add new satellites to local database" switched on, reports 0 updated, **1 skipped**, 0 new, and shows no error, so the satellite is silently left out. The ISS TLE in the same format imports normally (1 updated, 0 skipped), so the Alpha-5 number is what makes the difference.
+* **Gpredict**, a desktop app, can't be probed automatically; its Alpha-5 fix (pull request #446) was merged on 14 November 2026, two weeks after the 2.7 release, so no release contains it yet. Our hand test of 2.7 (13 Dec 2026): importing SARAMAGO's Alpha-5 TLE from a local file, with "Add new satellites to local database" switched on, reports 0 updated, **1 skipped**, 0 new, and shows no error, so the satellite is silently left out. The ISS TLE in the same format imports normally (1 updated, 0 skipped), so the Alpha-5 number is what makes the difference.
 * **0 of 11** versions warn when the orbit data is 30 days old.
 
 ### 1.7 Why "silent" is the dangerous part
